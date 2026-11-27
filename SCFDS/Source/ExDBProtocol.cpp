@@ -93,9 +93,9 @@ BOOL InitExDataServer(cWzExDBServer * sManager)
 	CQuery * TempMember = new CQuery;
 	CQuery * TempMark = new CQuery;
 
-	TempGuild->Connect(sManager->m_ODBC, sManager->m_DBLogin, sManager->m_DBPassword);
-	TempMember->Connect(sManager->m_ODBC, sManager->m_DBLogin, sManager->m_DBPassword);
-	TempMark->Connect(sManager->m_ODBC, sManager->m_DBLogin, sManager->m_DBPassword);
+	TempGuild->Connect();
+	TempMember->Connect();
+	TempMark->Connect();
 
 	g_mapGuildManager.clear();
 
@@ -185,24 +185,22 @@ BOOL InitExDataServer(cWzExDBServer * sManager)
 
 BOOL InitGuild(cWzExDBServer * sManager, char * Query)
 {
-	CQuery * TempGuild = new CQuery;
-	CQuery * TempMember = new CQuery;
-	CQuery * TempMark = new CQuery;
+	CQuery guild;
+	CQuery member;
+	CQuery mark;
 
-	TempGuild->Connect(sManager->m_ODBC, sManager->m_DBLogin, sManager->m_DBPassword);
-	TempMember->Connect(sManager->m_ODBC, sManager->m_DBLogin, sManager->m_DBPassword);
-	TempMark->Connect(sManager->m_ODBC, sManager->m_DBLogin, sManager->m_DBPassword);
+	if (!guild.Connect() || !member.Connect() || !mark.Connect()) return FALSE;
 
 
 	//Open Call 1
-	if(TempGuild->ExecQuery(Query) == FALSE)
+	if(guild.ExecQuery(Query) == FALSE)
 	{
 		sManager->vLogAddC(2, "[ExDB][MuOnlineDB] Guild Info is missing");
-		TempGuild->Close();	//Close Call 1
+		guild.Close();	//Close Call 1
 		return FALSE;
 	}
 
-	if(TempGuild->Fetch() != SQL_NO_DATA)
+	if(guild.Fetch() != SQL_NO_DATA)
 	{
 		do
 		{
@@ -216,23 +214,23 @@ BOOL InitGuild(cWzExDBServer * sManager, char * Query)
 
 			tagGUILD_INFO_STRUCT* lpGuildInfo = NULL;
 			
-			iNumber = TempGuild->GetAsInteger("Number");
-			TempGuild->GetAsString("G_Name", szGuildName, sizeof(szGuildName)-1);
-			TempGuild->GetAsString("G_Master", szMaster, sizeof(szMaster) -1 );
-			TempGuild->GetAsString("G_Notice", szNotice, sizeof(szNotice) -1);
+			iNumber = guild.GetAsInteger("Number");
+			guild.GetAsString("G_Name", szGuildName, sizeof(szGuildName)-1);
+			guild.GetAsString("G_Master", szMaster, sizeof(szMaster) -1 );
+			guild.GetAsString("G_Notice", szNotice, sizeof(szNotice) -1);
 			
-			iScore = TempGuild->GetAsInteger("G_Score");
-			iType = TempGuild->GetAsInteger("G_Type");
+			iScore = guild.GetAsInteger("G_Score");
+			iType = guild.GetAsInteger("G_Type");
 
 			//Open Mark 1
-			wsprintf(szMsg,"SELECT G_Mark FROM Guild WHERE G_Name = '%s'",szGuildName);
-			TempMark->GetAsBinary(szMsg, Mark);
+			CQuery::FormatSql(szMsg, sizeof(szMsg), "SELECT G_Mark FROM Guild WHERE G_Name = '%s'", szGuildName);
+			mark.GetAsBinary(szMsg, Mark);
 
 			if(AddGuild(sManager, szGuildName, szMaster, iNumber, szNotice, iScore, Mark, iType))
 			{
 				lpGuildInfo = GetGuild(szGuildName);
-				lpGuildInfo->m_iRivalGuild = TempGuild->GetAsInteger("G_Rival");
-				lpGuildInfo->m_iUnionGuild = TempGuild->GetAsInteger("G_Union");
+				lpGuildInfo->m_iRivalGuild = guild.GetAsInteger("G_Rival");
+				lpGuildInfo->m_iUnionGuild = guild.GetAsInteger("G_Union");
 
 				AddUnion(iNumber, lpGuildInfo->m_iUnionGuild);
 			}
@@ -242,36 +240,30 @@ BOOL InitGuild(cWzExDBServer * sManager, char * Query)
 			}
 
 			//Open Memb 1
-			TempMember->ExecQuery("SELECT * FROM GuildMember WHERE G_Name = '%s'",szGuildName);
+			member.ExecQuery("SELECT * FROM GuildMember WHERE G_Name = '%s'",szGuildName);
 
 			int iMember = 0;
 
-			while(iMember < MAX_MEMBER_GUILD && TempMember->Fetch() != SQL_NO_DATA)
+			while(iMember < MAX_MEMBER_GUILD && member.Fetch() != SQL_NO_DATA)
 			{
 				int iStatus;
 				char szMembName[11] = {0};
 				
-				iStatus = TempMember->GetAsInteger("G_Status");
-				TempMember->GetAsString("Name", szMembName,sizeof(szMembName)-1);
+				iStatus = member.GetAsInteger("G_Status");
+				member.GetAsString("Name", szMembName,sizeof(szMembName)-1);
 
 				AddGuildMember(sManager, szGuildName, szMembName, iStatus);
 				iMember++;
 			}
 
-			TempMark->Close();	//Close Mark 1
-			TempMember->Close();	//Close Memb 1
+			mark.Close();	//Close Mark 1
+			member.Close();	//Close Memb 1
 		}
-		while(TempGuild->Fetch() != SQL_NO_DATA);
+		while(guild.Fetch() != SQL_NO_DATA);
 	}
 
-	TempGuild->Close();	//Close Call 1
-//	TempGuild->Disconnect();
-//	TempMark->Disconnect();
-//	TempMember->Disconnect();
+	guild.Close();	//Close Call 1
 
-	delete [] TempGuild;
-	delete [] TempMark;
-	delete [] TempMember;
 
 	return TRUE;
 }
@@ -651,7 +643,7 @@ int CreateDBGuild(cWzExDBServer * sManager, char* szGuild, char* szMaster, LPBYT
 
 	//Open Call 2
 	//Create guild
-	if(sManager->db.ExecQuery("EXEC WZ_GuildCreate '%s', '%s'", szGuild, szMaster) == FALSE)
+	if(sManager->db.ExecQuery("CALL WZ_GuildCreate('%s', '%s')", szGuild, szMaster) == FALSE)
 	{
 		sManager->db.Close();	//Close Call 2
 		sManager->vLogAddC(2, "[ExDB]Error executing WZ_GuildCreate");
@@ -677,7 +669,7 @@ int CreateDBGuild(cWzExDBServer * sManager, char* szGuild, char* szMaster, LPBYT
 	//Open Call 3
 	//Set G_Mark
 	char szTmp[128]={0};
-	wsprintf(szTmp, "UPDATE Guild SET G_Mark=? where G_Name='%s'", szGuild);
+	CQuery::FormatSql(szTmp, sizeof(szTmp), "UPDATE Guild SET G_Mark=? where G_Name='%s'", szGuild);
 	sManager->db.SetAsBinary(szTmp, pMark, 32);
 	sManager->db.Close();	//Close Call 3
 
@@ -1202,7 +1194,7 @@ void GDGuildDestroyRecv(cWzExDBServer * sManager, int aIndex,  SDHP_GUILDDESTROY
 BOOL IsCSGuild(cWzExDBServer * sManager, char *szGuild)
 {
 	//Open Call 1
-	if(sManager->db.ExecQuery("EXEC WZ_CS_CheckSiegeGuildList '%s'", szGuild) == FALSE)
+	if(sManager->db.ExecQuery("CALL WZ_CS_CheckSiegeGuildList('%s')", szGuild) == FALSE)
 	{
 		sManager->db.Close();	//Close Call 1
 		sManager->vLogAddTD("[ExDB]WZ_CS_CheckSiegeList = 1");

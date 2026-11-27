@@ -93,8 +93,7 @@ void MonstersKilledScore(cExtraServer * sManager,PMSG_ANS_MONSTERKILLED * lpMsg)
 	memcpy(szAccountID, lpMsg->AccountID, 10);
 	memcpy(szName, lpMsg->Name, 10);
 
-	sManager->db.ExecQuery("EXEC %s.dbo.TT_MonstersKilledScore %d, '%s', '%s', %d",
-		sManager->m_DBName3,lpMsg->ServerCode,szAccountID,szName,lpMsg->Monster);
+	sManager->db.ExecQuery("CALL TT_MonstersKilledScore(%d, '%s', '%s', %d)", lpMsg->ServerCode, szAccountID, szName, lpMsg->Monster);
 	sManager->db.Fetch();
 	sManager->db.Close();
 }
@@ -108,8 +107,7 @@ void IGScore(cExtraServer * sManager,PMSG_ANS_IGSCORE * lpMsg)
 	memcpy(szAccountID, lpMsg->AccountID, 10);
 	memcpy(szName, lpMsg->Name, 10);
 
-	sManager->db.ExecQuery("EXEC %s.dbo.TT_IGScore %d, '%s', '%s', %d",
-		sManager->m_DBName3,lpMsg->ServerCode,szAccountID,szName,lpMsg->Day);
+	sManager->db.ExecQuery("CALL TT_IGScore(%d, '%s', '%s', %d)", lpMsg->ServerCode, szAccountID, szName, lpMsg->Day);
 	sManager->db.Fetch();
 	sManager->db.Close();
 }
@@ -123,8 +121,7 @@ void DGScore(cExtraServer * sManager,PMSG_ANS_DGSCORE * lpMsg)
 	memcpy(szAccountID, lpMsg->AccountID, 10);
 	memcpy(szName, lpMsg->Name, 10);
 
-	sManager->db.ExecQuery("EXEC %s.dbo.TT_DGScore %d, '%s', '%s', %d, %d, %d",
-		sManager->m_DBName3,lpMsg->ServerCode,szAccountID,szName,lpMsg->Result,lpMsg->MobPassed,lpMsg->MobToPass);
+	sManager->db.ExecQuery("CALL TT_DGScore(%d, '%s', '%s', %d, %d, %d)", lpMsg->ServerCode, szAccountID, szName, lpMsg->Result, lpMsg->MobPassed, lpMsg->MobToPass);
 	sManager->db.Fetch();
 	sManager->db.Close();
 }
@@ -154,13 +151,11 @@ void DuelScore(cExtraServer * sManager,PMSG_ANS_DUELSCORE * lpMsg)
 		Result2 = 0;
 
 
-	sManager->db.ExecQuery("EXEC %s.dbo.TT_DuelScore %d, '%s', '%s', %d, %d",
-		sManager->m_DBName3,lpMsg->ServerCode,szAccountID1,szName1,Result1,Average1);
+	sManager->db.ExecQuery("CALL TT_DuelScore(%d, '%s', '%s', %d, %d)", lpMsg->ServerCode, szAccountID1, szName1, Result1, Average1);
 	sManager->db.Fetch();
 	sManager->db.Close();
 
-	sManager->db.ExecQuery("EXEC %s.dbo.TT_DuelScore %d, '%s', '%s', %d, %d",
-		sManager->m_DBName3,lpMsg->ServerCode,szAccountID2,szName2,Result2,Average2);
+	sManager->db.ExecQuery("CALL TT_DuelScore(%d, '%s', '%s', %d, %d)", lpMsg->ServerCode, szAccountID2, szName2, Result2, Average2);
 	sManager->db.Fetch();
 	sManager->db.Close();
 }
@@ -174,7 +169,7 @@ void GDSetPlayerCustomQuests(cExtraServer * sManager, SDHP_GETPLAYERCUSTOMQUESTS
 	   (SpaceSyntexCheck(szName) == TRUE))
 	{
 		char szTemp[10000];
-		wsprintf(szTemp, "UPDATE %s.dbo.Character SET SCFCustomQuest=? WHERE Name='%s'",sManager->m_DBName, szName);
+		CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE `Character` SET SCFCustomQuest=? WHERE Name='%s'", szName);
 		sManager->db.SetAsBinary(szTemp, (LPBYTE)lpMsg->CustomQuest, sizeof(lpMsg->CustomQuest));
 		sManager->db.Fetch();
 		sManager->db.Close();
@@ -199,7 +194,7 @@ void GDGetPlayerCustomQuests(cExtraServer * sManager, int aIndex, SDHP_GETPLAYER
 		char szTemp[256];
 		BYTE btTemp[CUSTOMQUEST_BINARY_SIZE]={0xFF};
 
-		wsprintf(szTemp, "SELECT SCFCustomQuest FROM %s.dbo.Character where Name = '%s'",sManager->m_DBName, Name);
+		CQuery::FormatSql(szTemp, sizeof(szTemp), "SELECT SCFCustomQuest FROM `Character` where Name = '%s'", Name);
 		if ( sManager->db.GetAsBinary(szTemp, btTemp) == -1 )
 			memset(btTemp, -1, sizeof(btTemp));
 		memcpy(pResult.CustomQuest, btTemp, sizeof(pResult.CustomQuest));
@@ -228,7 +223,7 @@ void MuItemShopBuyRecv(cExtraServer * sManager, int aIndex, SDHP_MUITEMSHOPBUY *
 	// ----
 	PHeadSetB((LPBYTE)&pResult, SCFExDB_GSRecv_CShopDataRecv, sizeof(pResult));
 	// ----
-	sManager->db.ExecQuery("EXEC TT_GetMuShopItemSerial");
+	sManager->db.ExecQuery("CALL TT_GetMuShopItemSerial()");
 	sManager->db.Fetch();
 	// ----
 	Serial2				= sManager->db.GetResult(0);
@@ -255,9 +250,7 @@ void MuItemShopUpdateGoblinCoin(cExtraServer * sManager, int aIndex, SDHP_ADDGOB
 
 	if (GoblinCoin > 0)
 	{
-		sManager->db.ExecQuery("UPDATE %s.dbo.MEMB_INFO SET GoblinCoin=GoblinCoin+%d WHERE memb___id='%s'",
-			sManager->m_DBName2, GoblinCoin, AccountID
-		);
+		sManager->db.ExecQuery("UPDATE MEMB_INFO SET GoblinCoin=GoblinCoin+%d WHERE memb___id='%s'", GoblinCoin, AccountID);
 		sManager->db.Fetch();
 		sManager->db.Close();
 	}
@@ -277,7 +270,7 @@ void MuItemShopGetList(cExtraServer * sManager, int aIndex, SDHP_GETACCOUNTEXTRA
 	BYTE btTemp2[MUSHOPLIST_SIZE]={0};
 	BYTE btTemp3[MUSHOPLIST_MSG_SIZE]={0};
 
-	wsprintf(szTemp2, "SELECT MuItemShopList FROM %s.dbo.MEMB_INFO where memb___id = '%s'",sManager->m_DBName2, AccountID);
+	CQuery::FormatSql(szTemp2, sizeof(szTemp2), "SELECT MuItemShopList FROM MEMB_INFO where memb___id = '%s'", AccountID);
 	if ( sManager->db.GetAsBinary(szTemp2, btTemp2) == -1 )
 		memset(btTemp2, 0, sizeof(btTemp2));
 	
@@ -286,7 +279,7 @@ void MuItemShopGetList(cExtraServer * sManager, int aIndex, SDHP_GETACCOUNTEXTRA
 	
 	memset(btTemp2, 0, sizeof(btTemp2));
 
-	wsprintf(szTemp2, "SELECT MuItemShopGiftList FROM %s.dbo.MEMB_INFO where memb___id = '%s'",sManager->m_DBName2, AccountID);
+	CQuery::FormatSql(szTemp2, sizeof(szTemp2), "SELECT MuItemShopGiftList FROM MEMB_INFO where memb___id = '%s'", AccountID);
 	if ( sManager->db.GetAsBinary(szTemp2, btTemp2) == -1 )
 		memset(btTemp2, 0, sizeof(btTemp2));
 	
@@ -294,7 +287,7 @@ void MuItemShopGetList(cExtraServer * sManager, int aIndex, SDHP_GETACCOUNTEXTRA
 	sManager->db.Close();
 	
 
-	wsprintf(szTemp2, "SELECT MuItemShopGiftMsg FROM %s.dbo.MEMB_INFO where memb___id = '%s'",sManager->m_DBName2, AccountID);
+	CQuery::FormatSql(szTemp2, sizeof(szTemp2), "SELECT MuItemShopGiftMsg FROM MEMB_INFO where memb___id = '%s'", AccountID);
 	if ( sManager->db.GetAsBinary(szTemp2, btTemp3) == -1 )
 		memset(btTemp3, 0, sizeof(btTemp3));
 	
@@ -302,8 +295,7 @@ void MuItemShopGetList(cExtraServer * sManager, int aIndex, SDHP_GETACCOUNTEXTRA
 	sManager->db.Close();
 
 
-	sManager->db.ExecQuery("SELECT WCoin,WCoinP,GoblinCoin FROM %s.dbo.MEMB_INFO where memb___id= '%s'",
-		sManager->m_DBName2,AccountID);
+	sManager->db.ExecQuery("SELECT WCoin,WCoinP,GoblinCoin FROM MEMB_INFO where memb___id= '%s'", AccountID);
 	if ( sManager->db.Fetch() != SQL_NO_DATA ) 
 	{
 		pResult.WCoin		= sManager->db.GetAsInteger("WCoin"); 
@@ -346,7 +338,7 @@ void MuItemShopGetList(cExtraServer * sManager, int aIndex, SDHP_GETACCOUNTEXTRA
 void MuItemShopSaveList_Normal(cExtraServer * sManager, int aIndex, SDHP_MUSHOPLISTSAVE_Normal * lpMsg)
 {
 	char szTemp[10000];
-	wsprintf(szTemp, "UPDATE %s.dbo.MEMB_INFO SET MuItemShopList=? WHERE memb___id='%s'",sManager->m_DBName2, lpMsg->AccountID);
+	CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE MEMB_INFO SET MuItemShopList=? WHERE memb___id='%s'", lpMsg->AccountID);
 	sManager->db.SetAsBinary(szTemp, (LPBYTE)lpMsg->List, sizeof(lpMsg->List));
 	sManager->db.Fetch();
 	sManager->db.Close();
@@ -355,13 +347,13 @@ void MuItemShopSaveList_Normal(cExtraServer * sManager, int aIndex, SDHP_MUSHOPL
 void MuItemShopSaveList_Gift(cExtraServer * sManager, int aIndex, SDHP_MUSHOPLISTSAVE_Gift * lpMsg)
 {	
 	char szTemp2[10000];
-	wsprintf(szTemp2, "UPDATE %s.dbo.MEMB_INFO SET MuItemShopGiftList=? WHERE memb___id='%s'",sManager->m_DBName2, lpMsg->AccountID);
+	CQuery::FormatSql(szTemp2, sizeof(szTemp2), "UPDATE MEMB_INFO SET MuItemShopGiftList=? WHERE memb___id='%s'", lpMsg->AccountID);
 	sManager->db.SetAsBinary(szTemp2, (LPBYTE)lpMsg->GiftList, sizeof(lpMsg->GiftList));
 	sManager->db.Fetch();
 	sManager->db.Close();
 	
 	char szTemp3[10000];
-	wsprintf(szTemp3, "UPDATE %s.dbo.MEMB_INFO SET MuItemShopGiftMsg=? WHERE memb___id='%s'",sManager->m_DBName2, lpMsg->AccountID);
+	CQuery::FormatSql(szTemp3, sizeof(szTemp3), "UPDATE MEMB_INFO SET MuItemShopGiftMsg=? WHERE memb___id='%s'", lpMsg->AccountID);
 	sManager->db.SetAsBinary(szTemp3, (LPBYTE)lpMsg->GiftMsg, sizeof(lpMsg->GiftMsg));
 	sManager->db.Fetch();
 	sManager->db.Close();
@@ -369,8 +361,7 @@ void MuItemShopSaveList_Gift(cExtraServer * sManager, int aIndex, SDHP_MUSHOPLIS
 
 void MuItemShopSaveList_Points(cExtraServer * sManager, int aIndex, SDHP_MUSHOPLISTSAVE_Points * lpMsg)
 {		
-	sManager->db.ExecQuery("UPDATE %s.dbo.MEMB_INFO SET WCoin=%d, WCoinP=%d, GoblinCoin=%d WHERE memb___id='%s'",
-		sManager->m_DBName2,lpMsg->WCoin, lpMsg->WCoinP, lpMsg->GoblinCoin, lpMsg->AccountID);
+	sManager->db.ExecQuery("UPDATE MEMB_INFO SET WCoin=%d, WCoinP=%d, GoblinCoin=%d WHERE memb___id='%s'", lpMsg->WCoin, lpMsg->WCoinP, lpMsg->GoblinCoin, lpMsg->AccountID);
 
 	sManager->db.Fetch();
 	sManager->db.Close();
@@ -386,7 +377,7 @@ void MuItemShopGiftBuyRecv(cExtraServer * sManager, int aIndex, SDHP_MUITEMSHOPG
 	// ----
 	PHeadSetB((LPBYTE)&pResult, SCFExDB_GSRecv_CShopDataGiftRecv, sizeof(pResult));
 	// ----
-	sManager->db.ExecQuery("EXEC TT_GetMuShopItemSerial");
+	sManager->db.ExecQuery("CALL TT_GetMuShopItemSerial()");
 	sManager->db.Fetch();
 	// ----
 	Serial2				= sManager->db.GetResult(0);
@@ -425,14 +416,14 @@ void GDGetPlayerS5Quests(cExtraServer * sManager, int aIndex, SDHP_GETPLAYEREXTR
 		memcpy(pResultS5Q.Name, Name, 10);	
 		pResultS5Q.aIndex = lpMsg->aIndex;
 
-		BOOL bRet = sManager->db.ExecQuery("SELECT Name FROM %s.dbo.SCFS5Quest WHERE Name = '%s' and AccountID = '%s'",sManager->m_DBName, Name, AccountID);
+		BOOL bRet = sManager->db.ExecQuery("SELECT Name FROM SCFS5Quest WHERE Name = '%s' and AccountID = '%s'", Name, AccountID);
 		if ( sManager->db.Fetch() == SQL_NO_DATA || bRet == FALSE )
 		{
 			memset(btTemp2, 0, sizeof(btTemp2));
 		} else 
 		{
 			sManager->db.Close();
-			wsprintf(szTemp2, "SELECT SCFS5Quest FROM %s.dbo.SCFS5Quest where Name = '%s' and AccountID = '%s'",sManager->m_DBName, Name, AccountID);
+			CQuery::FormatSql(szTemp2, sizeof(szTemp2), "SELECT SCFS5Quest FROM SCFS5Quest where Name = '%s' and AccountID = '%s'", Name, AccountID);
 			if ( sManager->db.GetAsBinary(szTemp2, btTemp2) == -1 )
 				memset(btTemp2, 0, sizeof(btTemp2));
 		}
@@ -450,8 +441,7 @@ void GJDeletePlayerQ5Info(cExtraServer * sManager, int aIndex, SDHP_DELETEPLAYER
 	if((SQLSyntexCheck(szName) == TRUE)	&&
 	   (SpaceSyntexCheck(szName) == TRUE))
 	{
-		sManager->db.ExecQuery("DELETE FROM %s.dbo.SCFS5Quest WHERE Name = '%s' and AccountID= '%s'",
-			sManager->m_DBName, pRecv->Name, pRecv->AccountID);
+		sManager->db.ExecQuery("DELETE FROM SCFS5Quest WHERE Name = '%s' and AccountID= '%s'", pRecv->Name, pRecv->AccountID);
 		sManager->db.Fetch();
 		sManager->db.Close();
 	}
@@ -466,17 +456,17 @@ void GJSetPlayerS5QuestInfo(cExtraServer * sManager, int aIndex, SDHP_GETPLAYERS
 	   (SpaceSyntexCheck(szName) == TRUE))
 	{
 
-		BOOL bRet = sManager->db.ExecQuery("SELECT Name FROM %s.dbo.SCFS5Quest WHERE Name = '%s' and AccountID= '%s'",sManager->m_DBName, lpMsg->Name, lpMsg->AccountID);
+		BOOL bRet = sManager->db.ExecQuery("SELECT Name FROM SCFS5Quest WHERE Name = '%s' and AccountID= '%s'", lpMsg->Name, lpMsg->AccountID);
 		if ( sManager->db.Fetch() == SQL_NO_DATA || bRet == FALSE )
 		{
 			sManager->db.Close();
-			sManager->db.ExecQuery("INSERT INTO %s.dbo.SCFS5Quest (AccountID, Name) VALUES ('%s','%s')",sManager->m_DBName, lpMsg->AccountID, lpMsg->Name);
+			sManager->db.ExecQuery("INSERT INTO SCFS5Quest (AccountID, Name) VALUES ('%s','%s')", lpMsg->AccountID, lpMsg->Name);
 			sManager->db.Fetch();
 		}
 		sManager->db.Close();
 
 		char szTemp[10000];
-		wsprintf(szTemp, "UPDATE %s.dbo.SCFS5Quest SET SCFS5Quest=? WHERE Name='%s' and AccountID='%s'",sManager->m_DBName, lpMsg->Name, lpMsg->AccountID);
+		CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE SCFS5Quest SET SCFS5Quest=? WHERE Name='%s' and AccountID='%s'", lpMsg->Name, lpMsg->AccountID);
 		sManager->db.SetAsBinary(szTemp, (LPBYTE)lpMsg->S5Quest, sizeof(lpMsg->S5Quest));
 		sManager->db.Fetch();
 		sManager->db.Close();
@@ -504,7 +494,7 @@ void GDGetPlayerOfficialHelper(cExtraServer * sManager, int aIndex, SDHP_GETPLAY
 		memcpy(pResultOfficialHelper.Name, Name, 10);	
 		pResultOfficialHelper.aIndex = lpMsg->aIndex;
 
-		BOOL bRet = sManager->db.ExecQuery("SELECT Name FROM %s.dbo.OfficialHelper WHERE Name = '%s'",sManager->m_DBName, Name);
+		BOOL bRet = sManager->db.ExecQuery("SELECT Name FROM OfficialHelper WHERE Name = '%s'", Name);
 		if ( sManager->db.Fetch() == SQL_NO_DATA || bRet == FALSE )
 		{
 			memset(btTemp3, 0, sizeof(btTemp3));
@@ -516,7 +506,7 @@ void GDGetPlayerOfficialHelper(cExtraServer * sManager, int aIndex, SDHP_GETPLAY
 		}else
 		{
 			sManager->db.Close();
-			wsprintf(szTemp3, "SELECT Data FROM %s.dbo.OfficialHelper where Name = '%s'",sManager->m_DBName, Name);
+			CQuery::FormatSql(szTemp3, sizeof(szTemp3), "SELECT Data FROM OfficialHelper where Name = '%s'", Name);
 			if ( sManager->db.GetAsBinary(szTemp3, btTemp3) == -1 )
 				memset(btTemp3, 0, sizeof(btTemp3));
 		}
@@ -534,21 +524,21 @@ void GDSetOfficialHelper(cExtraServer * sManager, SDHP_GETPLAYEROFFICIALHELPER_S
 	if((SQLSyntexCheck(szName) == TRUE)	&&
 	   (SpaceSyntexCheck(szName) == TRUE))
 	{
-		BOOL bRet = sManager->db.ExecQuery("SELECT Name FROM %s.dbo.OfficialHelper WHERE Name = '%s'",sManager->m_DBName, lpMsg->Name);
+		BOOL bRet = sManager->db.ExecQuery("SELECT Name FROM OfficialHelper WHERE Name = '%s'", lpMsg->Name);
 		if ( sManager->db.Fetch() == SQL_NO_DATA || bRet == FALSE )
 		{
 			sManager->db.Close();
-			sManager->db.ExecQuery("INSERT INTO %s.dbo.OfficialHelper (Name) VALUES ('%s')",sManager->m_DBName, lpMsg->Name);
+			sManager->db.ExecQuery("INSERT INTO OfficialHelper (Name) VALUES ('%s')", lpMsg->Name);
 			sManager->db.Fetch();
 			sManager->db.Close();
 			char szTemp2[10000];
-			wsprintf(szTemp2, "UPDATE %s.dbo.OfficialHelper SET Data=? WHERE Name='%s'",sManager->m_DBName, szName);
+			CQuery::FormatSql(szTemp2, sizeof(szTemp2), "UPDATE OfficialHelper SET Data=? WHERE Name='%s'", szName);
 			sManager->db.SetAsBinary(szTemp2, (LPBYTE)lpMsg->Data, sizeof(lpMsg->Data));
 			sManager->db.Fetch();
 		}else
 		{
 			char szTemp2[10000];
-			wsprintf(szTemp2, "UPDATE %s.dbo.OfficialHelper SET Data=? WHERE Name='%s'",sManager->m_DBName, szName);
+			CQuery::FormatSql(szTemp2, sizeof(szTemp2), "UPDATE OfficialHelper SET Data=? WHERE Name='%s'", szName);
 			sManager->db.SetAsBinary(szTemp2, (LPBYTE)lpMsg->Data, sizeof(lpMsg->Data));
 			sManager->db.Fetch();
 		}

@@ -71,7 +71,9 @@ int cIOCP::CreateListenSocket()
 	else
 	{
 		InternetAddr.sin_family=AF_INET;
-		InternetAddr.sin_addr.S_un.S_addr=htonl(0);
+		char localOnly[2] = {};
+		const bool loopback = GetEnvironmentVariableA("TT_BIND_LOOPBACK", localOnly, sizeof(localOnly)) == 1 && localOnly[0] == '1';
+		InternetAddr.sin_addr.S_un.S_addr = htonl(loopback ? INADDR_LOOPBACK : INADDR_ANY);
 		InternetAddr.sin_port=htons(this->g_ServerPort);
 		nRet=bind(this->g_Listen, (sockaddr*)&InternetAddr, 16);
 		
@@ -124,7 +126,7 @@ DWORD cIOCP::ServerWorker(void * p)
 
 	GetSystemInfo(&SystemInfo);
 
-	lpThis->g_dwThreadCount = SystemInfo.dwNumberOfProcessors * 2;
+	lpThis->g_dwThreadCount = min(SystemInfo.dwNumberOfProcessors * 2, MAX_IO_THREAD_HANDLES);
 	__try
 	{
 

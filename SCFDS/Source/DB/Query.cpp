@@ -1,423 +1,317 @@
-// Query.cpp: implementation of the CQuery class.
-//
-//////////////////////////////////////////////////////////////////////
-
 #include "stdafx.h"
 #include "Query.h"
 #include "../Log.h"
-#include "../../stdafx.h"
+#include <string>
+#include <vector>
 
-//////////////////////////////////////////////////////////////////////
-// Construction/Destruction
-//////////////////////////////////////////////////////////////////////
-
-CQuery::CQuery()
+namespace {
+std::string Ini(const char* key, const char* fallback)
 {
-	this->b_criti = false;
-	this->m_ColCount = -1;
-	this->m_hConnection = NULL;
-	this->m_hEnviroment = NULL;
-	this->m_hStmt = NULL;
-	memset(this->m_SQLColName, 0, sizeof(this->m_SQLColName));
-	memset(this->m_SQLData, 0, sizeof(this->m_SQLData));
-	SQLAllocHandle(SQL_HANDLE_ENV, SQL_NULL_HANDLE, &this->m_hEnviroment);
-	SQLSetEnvAttr(this->m_hEnviroment,SQL_ATTR_ODBC_VERSION,(SQLPOINTER)SQL_OV_ODBC3, SQL_NTS);
+    char value[1024];
+    GetPrivateProfileStringA("MySQL", key, fallback, value, sizeof(value), ".\\Config.ini");
+    return value;
+}
+
+std::string OdbcValue(const std::string& value)
+{
+    if (value.find_first_of(";{}") == std::string::npos &&
+        (value.empty() || (value.front() != ' ' && value.back() != ' '))) return value;
+    std::string out("{");
+    for (size_t i = 0; i < value.size(); ++i) {
+        out += value[i];
+        if (value[i] == '}') out += '}';
+    }
+    return out + '}';
+}
+
+// The old protocol code supplies integer values, quoted game strings and a
+// few server-generated ORDER BY fragments. Encode values independently of
+// the connection's backslash escaping and SQL mode.
+std::string FormatStatement(const char* format, va_list args)
+{
+    static const char digits[] = "0123456789abcdef";
+    std::string sql;
+    for (const char* p = format; *p; ++p) {
+        if (strncmp(p, "'%s'", 4) == 0) {
+            const unsigned char* value = reinterpret_cast<const unsigned char*>(va_arg(args, const char*));
+            if (!value) return "";
+            sql += "CAST(X'";
+            for (; *value; ++value) {
+                sql += digits[*value >> 4];
+                sql += digits[*value & 15];
+            }
+            sql += "' AS CHAR)";
+            p += 3;
+        } else if (*p == '%') {
+            switch (*++p) {
+            case 'd': {
+                char number[32];
+                _snprintf_s(number, sizeof(number), _TRUNCATE, "%d", va_arg(args, int));
+                sql += number;
+                break;
+            }
+            case 's': {
+                const char* fragment = va_arg(args, const char*);
+                if (!fragment) return "";
+                sql += fragment;
+                break;
+            }
+            case '%': sql += '%'; break;
+            default: return "";
+            }
+        } else {
+            sql += *p;
+        }
+    }
+    return sql;
+}
+}
+
+CQuery::CQuery() : m_open(false), m_broken(false), m_transaction(false), m_env(NULL),
+    m_dbc(NULL), m_stmt(NULL), m_columns(0)
+{
+    InitializeCriticalSection(&m_lock);
+    if (SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_ENV, SQL_NULL_HANDLE, &m_env)))
+        SQLSetEnvAttr(m_env, SQL_ATTR_ODBC_VERSION, (SQLPOINTER)SQL_OV_ODBC3, 0);
 }
 
 CQuery::~CQuery()
 {
-	if ( this->m_hStmt != SQL_NULL_HANDLE )
-		SQLFreeHandle(SQL_HANDLE_STMT, this->m_hStmt);
-
-	if ( this->m_hConnection != SQL_NULL_HANDLE )
-		SQLFreeHandle(SQL_HANDLE_DBC, this->m_hConnection);
-
-	if ( this->m_hEnviroment != SQL_NULL_HANDLE )
-		SQLFreeHandle(SQL_HANDLE_ENV, this->m_hEnviroment);
+    Disconnect();
+    if (m_env) SQLFreeHandle(SQL_HANDLE_ENV, m_env);
+    DeleteCriticalSection(&m_lock);
 }
 
-
-BOOL CQuery::Connect(TCHAR * lpszDNS, TCHAR * lpszUser, TCHAR * lpszPassword)
+BOOL CQuery::Connect()
 {
-	lstrcpy(this->m_szDNS, lpszDNS);
-	lstrcpy(this->m_szUser, lpszUser);
-	lstrcpy(this->m_szPassword, lpszPassword);
-	SQLHANDLE rgbValue;
-
-	SQLAllocHandle(SQL_HANDLE_DBC, this->m_hEnviroment, &this->m_hConnection);
-	SQLSetConnectAttr(this->m_hConnection, SQL_LOGIN_TIMEOUT, &rgbValue, 0);
-	
-	SQLRETURN Result = SQLConnect(this->m_hConnection, (SQLTCHAR *)this->m_szDNS, SQL_NTS,
-		(SQLTCHAR *)this->m_szUser, SQL_NTS, (SQLTCHAR *)this->m_szPassword, SQL_NTS);
-
-
-	if ( Result == SQL_ERROR)
-	{
-		SQLSMALLINT sRecord = 1, MsgLen;
-		SQLTCHAR SqlState[6], SQLMsgError[SQL_MAX_MESSAGE_LENGTH];
-		SQLINTEGER NativeError;
-
-		while ( SQLGetDiagRec(SQL_HANDLE_DBC, this->m_hConnection, sRecord,
-			SqlState, &NativeError, SQLMsgError, sizeof(SQLMsgError), &MsgLen) != SQL_NO_DATA )
-		{
-			if ( LogAddC != NULL )
-				LogAddC(3, "SQLSTATE:%s, Diagnosis:%s", SqlState, SQLMsgError);
-			else
-				MsgBox("SQLSTATE:%s, Diagnosis:%s", SqlState, SQLMsgError);
-
-			sRecord++;
-		}
-
-		return FALSE;
-	}
-
-	Result = SQLAllocHandle(SQL_HANDLE_STMT, this->m_hConnection, &this->m_hStmt);
-
-	if ( Result != SQL_SUCCESS && Result != SQL_SUCCESS_WITH_INFO )
-		return FALSE;
-
-	return TRUE;
-}
-
-
-BOOL CQuery::ReConnect()
-{
-	return this->Connect(this->m_szDNS, this->m_szUser, this->m_szPassword);
-}
-
-
-
-BOOL CQuery::ExecQuery(TCHAR * lpszStatement, ...)
-{
-	if(b_criti == true)
-	{
-		this->Close();
-	}
-	Sync.Lock();
-
-	b_criti = true;
-
-	memset(this->m_SQLData,0x00,sizeof(this->m_SQLData));
-
-	TCHAR szStatement[1024];
-
-	va_list pArguments;
-	va_start(pArguments, lpszStatement);
-	//wvsprintf(szStatement, lpszStatement, pArguments);
-	vsprintf(szStatement, lpszStatement, pArguments);
-	va_end(pArguments);
-
-	LogAddTD(szStatement);
-
-	SQLRETURN Result = SQLExecDirect(this->m_hStmt, (SQLTCHAR *)szStatement, SQL_NTS);
-
-	if ( Result == SQL_ERROR)
-	{
-		this->Diagnosis();
-		return FALSE;
-	}
-	else if(Result != SQL_SUCCESS && Result != SQL_SUCCESS_WITH_INFO && Result != SQL_NO_DATA)
-	{
-		return FALSE;
-	}
-
-#ifdef _WIN64
-	SQLLEN RowCount;
-#else
-	SQLINTEGER RowCount;
-#endif
-
-	SQLRowCount(this->m_hStmt, &RowCount);
-	SQLNumResultCols(this->m_hStmt, &this->m_ColCount);
-
-	if ( this->m_ColCount >= MAX_COLUMNS-1 )
-	{
-		LogAddC(2, "[CQuery] ColCount >= MAX_COLUMNS-1");
-		return FALSE;
-	}
-
-	// Case just EXEC
-	if ( this->m_ColCount == 0 )
-	{
-		return TRUE;
-	}
-
-	for(int iColPos=0; iColPos < this->m_ColCount ; iColPos++  )
-	{
-		SQLBindCol(this->m_hStmt, iColPos+1, SQL_CHAR, this->m_SQLData[iColPos],
-			sizeof(this->m_SQLData[0])-1, &this->m_SQLDataLen[iColPos]);
-		SQLDescribeCol( this->m_hStmt, iColPos+1, this->m_SQLColName[iColPos],
-			sizeof(this->m_SQLColName[iColPos]), NULL, NULL, NULL, NULL, NULL);
-	}
-
-	return TRUE;
-}
-
-
-void CQuery::Close()
-{
-	if(b_criti == true)
-	{
-		SQLCloseCursor(this->m_hStmt);
-		SQLFreeStmt(this->m_hStmt, 2);
-
-		Sync.Unlock();
-		b_criti = false;
-	}
-}
-
-
-
-SQLRETURN CQuery::Fetch()
-{
-	return SQLFetch(this->m_hStmt);
-}
-
-
-int CQuery::FindIndex(LPTSTR ColName)
-{
-	for(short i=0;i<this->m_ColCount;i++)
-	{
-		if ( this->m_SQLColName[i][0] == ColName[0] )
-		{
-			if ( lstrcmp((TCHAR *)this->m_SQLColName[i], (TCHAR *)ColName) == 0 )
-			{
-				return i;
-			}
-		}
-	}
-
-	return -1;
-}
-
-
-void CQuery::GetAsString(LPTSTR ColName, LPTSTR pOutBuffer,int size)
-{
-	int iIndex = this->FindIndex(ColName);
-
-	if ( iIndex != -1 )
-	{
-		strncpy(pOutBuffer, this->m_SQLData[iIndex],size);
-	}
-	else
-	{
-		pOutBuffer[0] = 0;
-	}
-}
-
-
-
-void CQuery::GetAsString(LPTSTR ColName, LPTSTR pOutBuffer)
-{
-	int iIndex = this->FindIndex(ColName);
-
-	if ( iIndex != -1 )
-	{
-		strcpy(pOutBuffer, this->m_SQLData[iIndex]);
-	}
-	else
-	{
-		pOutBuffer[0] = 0;
-	}
-}
-
-
-DWORD CQuery::GetAsInteger(LPTSTR ColName)
-{
-	int iIndex =this->FindIndex(ColName);
-
-	if ( iIndex != -1 )
-	{
-		return atoi(this->m_SQLData[iIndex]);
-	}
-
-	return -1;
-}
-
-__int64 CQuery::GetAsInteger64(LPTSTR ColName)
-{
-	int iIndex =this->FindIndex(ColName);
-
-	if ( iIndex != -1 )
-	{
-		return _atoi64(this->m_SQLData[iIndex]);
-	}
-
-	return -1;
-}
-
-
-
-float CQuery::GetAsFloat(LPTSTR ColName)
-{
-	int iIndex =this->FindIndex(ColName);
-
-	if ( iIndex != -1 )
-	{
-		return (float)atof(this->m_SQLData[iIndex]);
-	}
-
-	return -1;
-}
-
-void CQuery::Diagnosis()
-{
-	SQLSMALLINT sRecord = 1, MsgLen;
-	SQLTCHAR SqlState[6], SQLMsgError[SQL_MAX_MESSAGE_LENGTH];
-	SQLINTEGER NativeError;
-
-	while ( SQLGetDiagRec(SQL_HANDLE_STMT, this->m_hStmt, sRecord,
-		SqlState, &NativeError, SQLMsgError, sizeof(SQLMsgError), &MsgLen) != SQL_NO_DATA )
-	{
-		if ( LogAddC != NULL )
-			LogAddC(3, "SQLSTATE:%s, Diagnosis:%s", SqlState, SQLMsgError);
-		else
-			MsgBox("SQLSTATE:%s, Diagnosis:%s", SqlState, SQLMsgError);
-		sRecord++;
-	}
-
-	if ( !lstrcmp((TCHAR *)SqlState, "08S01"))	// Communication Link Failure
-		this->ReConnect();
-}
-
-
-int CQuery::GetResult(int iIndex)
-{
-	return atoi(this->m_SQLData[iIndex]);
-}
-
-int CQuery::GetAsBinary(LPTSTR lpszStatement, LPBYTE OUT lpszReturnBuffer)
-{
-	LogAddTD("%s",lpszStatement);
-
-	if(b_criti == true)
-	{
-		this->Close();
-	}
-	Sync.Lock();
-	b_criti = true;
-
-	SQLCHAR * pSQLBuf;
-	//SQLINTEGER BufLen;
-	int BufLen = -1;
-	SQLCHAR SQLBinary[10000];
-	SQLINTEGER lOfs = 0;
-
-#ifdef _WIN64
-	SQLLEN SQLLen;
-#else
-	SQLINTEGER SQLLen;
-#endif
-
-	SQLRETURN SQLResult;
-
-	SQLResult = SQLExecDirect(this->m_hStmt, (SQLTCHAR *)lpszStatement, SQL_NTS);
-
-	if ( SQLResult != SQL_SUCCESS )
-	{
-		this->Diagnosis();
-		return -1;
-	}
-
-	while ( true )
-	{
-		SQLResult = SQLFetch(this->m_hStmt);
-
-		if ( SQLResult == SQL_NO_DATA )
-			break;
-
-		pSQLBuf = lpszReturnBuffer;
-
-		while ( true )
-		{
-
-			SQLResult = SQLGetData(this->m_hStmt,
-				1, SQL_C_BINARY , SQLBinary, sizeof(SQLBinary), &SQLLen);
-
-			if ( SQLResult == SQL_NO_DATA )
-				break;
-
-			if ( SQLLen == -1 )
-			{
-				return 0;
-			}
-
-			if ( SQLResult == SQL_SUCCESS )
-			{
-				BufLen = SQLLen;
-			}
-			else
-			{
-				BufLen = sizeof(SQLBinary);
-				//continue;
-			}
-
-			lOfs += BufLen;
-			memcpy(pSQLBuf, SQLBinary, BufLen);
-			pSQLBuf = &pSQLBuf[lOfs];
-		}
-	}
-
-	return BufLen;
-}
-
-
-#ifdef _WIN64
-void CQuery::SetAsBinary(LPTSTR lpszStatement, LPBYTE lpBinaryBuffer, SQLLEN BinaryBufferSize)
-#else
-void CQuery::SetAsBinary(LPTSTR lpszStatement, LPBYTE lpBinaryBuffer, SQLUINTEGER BinaryBufferSize)
-#endif
-{
-	LogAddTD("%s",lpszStatement);
-
-	if(b_criti == true)
-	{
-		this->Close();
-	}
-	Sync.Lock();
-	b_criti = true;
-
-#ifdef _WIN64
-	SQLLEN cbValueSize = -0x64 - BinaryBufferSize;
-#else
-	SQLINTEGER cbValueSize = -0x64 - BinaryBufferSize;
-#endif
-
-	SQLPOINTER pToken;
-	BYTE cBUFFER[10000];
-	SQLRETURN Result;
-
-	SQLBindParameter(this->m_hStmt, 1, SQL_PARAM_INPUT, SQL_C_BINARY , SQL_LONGVARBINARY, BinaryBufferSize, 0, (SQLPOINTER)1, 0, &cbValueSize);
-
-	SQLExecDirect(this->m_hStmt, (SQLTCHAR *)lpszStatement, SQL_NTS);
-
-	Result = SQLParamData(this->m_hStmt, &pToken);
-	
-	int lOfs=0;
-
-	while ( Result == SQL_NEED_DATA )
-	{
-		memcpy(cBUFFER, lpBinaryBuffer, BinaryBufferSize);
-		Result = SQLPutData(this->m_hStmt, cBUFFER, BinaryBufferSize);
-		Result = SQLParamData(this->m_hStmt, &pToken);
-		lOfs += BinaryBufferSize;
-	}
-	this->Diagnosis();
-
-	SQLParamData(this->m_hStmt, &pToken);
+    Disconnect();
+    const std::string database = Ini("Database", ""), user = Ini("User", "");
+    if (!m_env || database.empty() || user.empty()) {
+        LogAddC(2, "[MySQL] Configure Database and User in the [MySQL] section.");
+        return FALSE;
+    }
+    char secret[1024] = {};
+    DWORD length = GetEnvironmentVariableA("TT_MYSQL_PASSWORD", secret, sizeof(secret));
+    if (length >= sizeof(secret)) return FALSE;
+    std::string password = length ? secret : Ini("Password", "");
+    SecureZeroMemory(secret, sizeof(secret));
+    std::string connection = "DRIVER=" + OdbcValue(Ini("Driver", "MySQL ODBC 8.0 ANSI Driver"))
+        + ";SERVER=" + OdbcValue(Ini("Host", "127.0.0.1")) + ";PORT=" + OdbcValue(Ini("Port", "3306"))
+        + ";DATABASE=" + OdbcValue(database) + ";UID=" + OdbcValue(user) + ";PWD=" + OdbcValue(password) + ";";
+    if (!password.empty()) SecureZeroMemory(&password[0], password.size());
+    if (!SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_DBC, m_env, &m_dbc))) return FALSE;
+    SQLSetConnectAttr(m_dbc, SQL_ATTR_LOGIN_TIMEOUT, (SQLPOINTER)10, 0);
+    SQLRETURN result = SQLDriverConnectA(m_dbc, NULL, (SQLCHAR*)connection.c_str(), SQL_NTS,
+        NULL, 0, NULL, SQL_DRIVER_NOPROMPT);
+    SecureZeroMemory(&connection[0], connection.size());
+    if (!SQL_SUCCEEDED(result)) {
+        Diagnose(SQL_HANDLE_DBC, m_dbc);
+        Disconnect();
+        return FALSE;
+    }
+    if (!SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_STMT, m_dbc, &m_stmt))) {
+        Disconnect();
+        return FALSE;
+    }
+    m_broken = false;
+    return TRUE;
 }
 
 void CQuery::Disconnect()
 {
-	if ( this->m_hStmt )
-		SQLFreeHandle(SQL_HANDLE_STMT, this->m_hStmt);
+    if (m_stmt) SQLFreeHandle(SQL_HANDLE_STMT, m_stmt);
+    if (m_dbc) {
+        SQLDisconnect(m_dbc);
+        SQLFreeHandle(SQL_HANDLE_DBC, m_dbc);
+    }
+    m_stmt = NULL;
+    m_dbc = NULL;
+}
 
-	if ( this->m_hConnection )
-		SQLDisconnect(this->m_hConnection);
+void CQuery::Diagnose(SQLSMALLINT type, SQLHANDLE handle)
+{
+    SQLCHAR state[6] = {}, message[SQL_MAX_MESSAGE_LENGTH] = {};
+    SQLINTEGER nativeCode;
+    SQLSMALLINT length;
+    for (SQLSMALLINT row = 1; SQL_SUCCEEDED(SQLGetDiagRecA(type, handle, row, state,
+            &nativeCode, message, sizeof(message), &length)); ++row) {
+        LogAddC(2, "[MySQL] SQLSTATE %s (%ld): %.320s", state, (long)nativeCode, message);
+        if (state[0] == '0' && state[1] == '8') m_broken = true;
+    }
+}
 
-	if ( this->m_hConnection )
-		SQLFreeHandle(SQL_HANDLE_DBC, this->m_hConnection);
+void CQuery::ReleaseStatement()
+{
+    if (m_stmt) {
+        SQLFreeStmt(m_stmt, SQL_CLOSE);
+        SQLFreeStmt(m_stmt, SQL_UNBIND);
+        SQLFreeStmt(m_stmt, SQL_RESET_PARAMS);
+    }
+    m_columns = 0;
+    m_open = false;
+}
 
-	this->m_hStmt = NULL;
-	this->m_hConnection = NULL;
+BOOL CQuery::StartStatement()
+{
+    EnterCriticalSection(&m_lock);
+    // Legacy callers may issue a second query before closing the previous one.
+    if (m_open) {
+        ReleaseStatement();
+        LeaveCriticalSection(&m_lock); // release the previous statement's lock
+    }
+    if (m_broken && !m_transaction) Connect();
+    m_columns = 0;
+    m_open = true;
+    ZeroMemory(m_values, sizeof(m_values));
+    return m_stmt && !m_broken;
+}
+
+void CQuery::Close()
+{
+    EnterCriticalSection(&m_lock);
+    if (m_open) {
+        ReleaseStatement();
+        LeaveCriticalSection(&m_lock);
+    }
+    LeaveCriticalSection(&m_lock);
+}
+
+void CQuery::FormatSql(char* target, size_t size, const char* format, ...)
+{
+    if (!size) return;
+    va_list args;
+    va_start(args, format);
+    const std::string sql = FormatStatement(format, args);
+    va_end(args);
+    target[0] = 0;
+    if (sql.size() < size) memcpy(target, sql.c_str(), sql.size() + 1);
+}
+
+BOOL CQuery::ExecQuery(const char* format, ...)
+{
+    if (!StartStatement()) return FALSE;
+    va_list args;
+    va_start(args, format);
+    const std::string sql = FormatStatement(format, args);
+    va_end(args);
+    if (sql.empty()) return FALSE;
+    SQLRETURN result = SQLExecDirectA(m_stmt, (SQLCHAR*)sql.c_str(), SQL_NTS);
+    if (!SQL_SUCCEEDED(result) && result != SQL_NO_DATA) {
+        Diagnose(SQL_HANDLE_STMT, m_stmt);
+        return FALSE;
+    }
+    if (!SQL_SUCCEEDED(SQLNumResultCols(m_stmt, &m_columns)) || m_columns > MAX_COLUMNS) {
+        m_columns = 0;
+        return FALSE;
+    }
+    for (SQLUSMALLINT i = 0; i < m_columns; ++i) {
+        if (!SQL_SUCCEEDED(SQLBindCol(m_stmt, i+1, SQL_C_CHAR, m_values[i], sizeof(m_values[i]), &m_lengths[i])) ||
+            !SQL_SUCCEEDED(SQLDescribeColA(m_stmt, i+1, m_names[i], sizeof(m_names[i]), NULL, NULL, NULL, NULL, NULL))) {
+            m_columns = 0;
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+SQLRETURN CQuery::Fetch()
+{
+    if (!m_open || m_columns == 0) return SQL_NO_DATA;
+    SQLRETURN result = SQLFetch(m_stmt);
+    if (SQL_SUCCEEDED(result)) return SQL_SUCCESS;
+    if (result != SQL_NO_DATA) Diagnose(SQL_HANDLE_STMT, m_stmt);
+    return SQL_NO_DATA;
+}
+
+int CQuery::FindIndex(const char* name) const
+{
+    for (int i = 0; i < m_columns; ++i)
+        if (_stricmp((const char*)m_names[i], name) == 0 && m_lengths[i] != SQL_NULL_DATA) return i;
+    return -1;
+}
+
+void CQuery::GetAsString(const char* column, char* target, int size)
+{
+    if (size <= 0) return;
+    const int i = FindIndex(column);
+    if (i < 0) memset(target, 0, size);
+    else strncpy(target, m_values[i], size); // some wire fields use the entire fixed-width buffer
+}
+DWORD CQuery::GetAsInteger(const char* column)
+{
+    const int i=FindIndex(column);
+    return i<0 ? (DWORD)-1 : (DWORD)_atoi64(m_values[i]);
+}
+__int64 CQuery::GetAsInteger64(const char* column)
+{
+    const int i=FindIndex(column);
+    return i<0 ? -1 : _atoi64(m_values[i]);
+}
+float CQuery::GetAsFloat(const char* column)
+{
+    const int i=FindIndex(column);
+    return i<0 ? -1 : (float)atof(m_values[i]);
+}
+int CQuery::GetResult(int index)
+{
+    return index>=0 && index<m_columns && m_lengths[index]!=SQL_NULL_DATA ? atoi(m_values[index]) : 0;
+}
+
+int CQuery::GetAsBinary(const char* sql, BYTE* target, size_t capacity)
+{
+    if (!StartStatement() || !*sql) return -1;
+    if (!SQL_SUCCEEDED(SQLExecDirectA(m_stmt, (SQLCHAR*)sql, SQL_NTS))) {
+        Diagnose(SQL_HANDLE_STMT, m_stmt);
+        return -1;
+    }
+    SQLRETURN result = SQLFetch(m_stmt);
+    if (result == SQL_NO_DATA) return -1;
+    if (!SQL_SUCCEEDED(result)) { Diagnose(SQL_HANDLE_STMT, m_stmt); return -1; }
+    SQLLEN length = 0;
+    result = SQLGetData(m_stmt, 1, SQL_C_BINARY, target, (SQLLEN)capacity, &length);
+    if (length == SQL_NULL_DATA) return 0;
+    if (!SQL_SUCCEEDED(result) || length < 0 || (size_t)length > capacity) {
+        LogAddC(2, "[MySQL] Could not read a binary field into %u bytes", (unsigned)capacity);
+        return -1;
+    }
+    return (int)length;
+}
+
+BOOL CQuery::SetAsBinary(const char* sql, const BYTE* value, size_t size)
+{
+    if (!StartStatement() || !*sql) return FALSE;
+    SQLLEN length = (SQLLEN)size;
+    SQLRETURN result = SQLBindParameter(m_stmt, 1, SQL_PARAM_INPUT, SQL_C_BINARY,
+        SQL_LONGVARBINARY, size ? size : 1, 0, (SQLPOINTER)value, size, &length);
+    if (SQL_SUCCEEDED(result)) result=SQLExecDirectA(m_stmt, (SQLCHAR*)sql, SQL_NTS);
+    SQLFreeStmt(m_stmt, SQL_RESET_PARAMS);
+    if (!SQL_SUCCEEDED(result) && result != SQL_NO_DATA) {
+        Diagnose(SQL_HANDLE_STMT, m_stmt);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+BOOL CQuery::BeginTransaction()
+{
+    EnterCriticalSection(&m_lock);
+    if (m_transaction || (!m_stmt && !Connect()) ||
+        !SQL_SUCCEEDED(SQLSetConnectAttr(m_dbc, SQL_ATTR_AUTOCOMMIT, (SQLPOINTER)SQL_AUTOCOMMIT_OFF, 0))) {
+        LeaveCriticalSection(&m_lock);
+        return FALSE;
+    }
+    m_transaction = true;
+    return TRUE;
+}
+BOOL CQuery::EndTransaction(bool commit)
+{
+    Close();
+    const SQLRETURN result = SQLEndTran(SQL_HANDLE_DBC, m_dbc, commit ? SQL_COMMIT : SQL_ROLLBACK);
+    if (!SQL_SUCCEEDED(result)) Diagnose(SQL_HANDLE_DBC, m_dbc);
+    if (!SQL_SUCCEEDED(result) || !SQL_SUCCEEDED(SQLSetConnectAttr(m_dbc, SQL_ATTR_AUTOCOMMIT, (SQLPOINTER)SQL_AUTOCOMMIT_ON, 0))) {
+        m_broken=true;
+    }
+    m_transaction=false;
+    LeaveCriticalSection(&m_lock);
+    return SQL_SUCCEEDED(result);
 }

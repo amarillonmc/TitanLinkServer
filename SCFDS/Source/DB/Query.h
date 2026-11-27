@@ -1,72 +1,56 @@
-// Query.h: interface for the CQuery class.
-//
-//////////////////////////////////////////////////////////////////////
-
-#if !defined(AFX_QUERY_H__8A3116E5_E735_4FF9_A61D_5566130C3610__INCLUDED_)
-#define AFX_QUERY_H__8A3116E5_E735_4FF9_A61D_5566130C3610__INCLUDED_
-
-#if _MSC_VER > 1000
 #pragma once
-#endif // _MSC_VER > 1000
 
+#define MAX_COLUMNS 100
 
-#include "../Network/TSynchro.h"
-
-#define MAX_COLUMNS	100
-
-class CQuery  
+class CQuery
 {
 public:
+    CQuery();
+    ~CQuery();
+    BOOL Connect();
+    void Disconnect();
 
-	CQuery();
-	virtual ~CQuery();
+    BOOL ExecQuery(const char* format, ...);
+    static void FormatSql(char* target, size_t size, const char* format, ...);
+    void Close();
+    SQLRETURN Fetch();
 
-	BOOL Connect(LPTSTR lpszDNS, LPTSTR lpszUser, LPTSTR lpszPassword);
-	BOOL ExecQuery(LPTSTR lpszStatement, ...);
-	void Close();
-	void GetAsString(LPTSTR ColName, LPTSTR pOutBuffer,int size);
-	void GetAsString(LPTSTR ColName, LPTSTR pOutBuffer);
-	DWORD GetAsInteger(LPTSTR ColName);
-	__int64	GetAsInteger64(LPTSTR ColName);
-	float GetAsFloat(LPTSTR ColName);
-	void Disconnect();
-	int GetAsBinary(LPSTR lpszStatement, LPBYTE OUT lpszReturnBuffer);
-	SQLRETURN Fetch();
-	int GetResult(int iIndex);
-	
-#ifdef _WIN64
-	void SetAsBinary(LPTSTR lpszStatement, LPBYTE lpBinaryBuffer, SQLLEN BinaryBufferSize);
-#else
-	void SetAsBinary(LPTSTR lpszStatement, LPBYTE lpBinaryBuffer, SQLUINTEGER BinaryBufferSize);
-#endif
+    void GetAsString(const char* column, char* target, int size);
+    template<size_t N> void GetAsString(const char* column, char (&target)[N])
+    {
+        GetAsString(column, target, N);
+    }
+    DWORD GetAsInteger(const char* column);
+    __int64 GetAsInteger64(const char* column);
+    float GetAsFloat(const char* column);
+    int GetResult(int index);
+
+    int GetAsBinary(const char* sql, BYTE* target, size_t capacity);
+    template<size_t N> int GetAsBinary(const char* sql, BYTE (&target)[N])
+    {
+        return GetAsBinary(sql, target, N);
+    }
+    BOOL SetAsBinary(const char* sql, const BYTE* source, size_t size);
+    BOOL BeginTransaction();
+    BOOL EndTransaction(bool commit);
 
 private:
+    CQuery(const CQuery&);
+    CQuery& operator=(const CQuery&);
+    BOOL StartStatement();
+    void ReleaseStatement();
+    void Diagnose(SQLSMALLINT type, SQLHANDLE handle);
+    int FindIndex(const char* column) const;
 
-	BOOL ReConnect();
-	
-	int FindIndex(LPTSTR ColName);
-	void Diagnosis();
-
-	//CRITICAL_SECTION m_criti;
-	TSynchroCriticalSection Sync;
-	bool b_criti;
-
-protected:
-
-	SQLHANDLE m_hEnviroment;
-	SQLHANDLE m_hConnection;
-	SQLHANDLE m_hStmt;
-	TCHAR m_szDNS[64];
-	TCHAR m_szUser[64];
-	TCHAR m_szPassword[64];
-	SQLSMALLINT m_ColCount;
-	SQLTCHAR m_SQLColName[MAX_COLUMNS][30];
-	TCHAR m_SQLData[MAX_COLUMNS][256];
-#ifdef _WIN64
-	SQLLEN m_SQLDataLen[MAX_COLUMNS];
-#else
-	SQLINTEGER m_SQLDataLen[MAX_COLUMNS];
-#endif
+    CRITICAL_SECTION m_lock;
+    bool m_open;
+    bool m_broken;
+    bool m_transaction;
+    SQLHENV m_env;
+    SQLHDBC m_dbc;
+    SQLHSTMT m_stmt;
+    SQLSMALLINT m_columns;
+    SQLCHAR m_names[MAX_COLUMNS][65];
+    char m_values[MAX_COLUMNS][256];
+    SQLLEN m_lengths[MAX_COLUMNS];
 };
-
-#endif // !defined(AFX_QUERY_H__8A3116E5_E735_4FF9_A61D_5566130C3610__INCLUDED_)

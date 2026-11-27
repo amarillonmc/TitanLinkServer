@@ -26,18 +26,10 @@ public:
 	CQuery db;
 	
 	int  m_ServerPort;
-	char m_DBLogin[20];
-	char m_DBPassword[20];
-	char m_DBName[20];
-	char m_ODBC[30];
-
-	char m_DBName2[20];
-	char m_DBName3[20];
-	char m_DBName4[20];
 	char m_DBResets[30];
 
 private:
-	void InitDB();
+	BOOL InitDB();
 
 	char m_Name[20];
 	int ServerCount;
@@ -67,20 +59,12 @@ public:
 	CQuery db;
 
 	int  m_ServerPort;
-	char m_DBLogin[20];
-	char m_DBPassword[20];
-	char m_DBName[20];
-	char m_ODBC[30];
-
-	char m_DBName2[20];
-	char m_DBName3[20];
-	char m_DBName4[20];
 	char m_DBResets[30];
 
 	char Admin_Name[11];
 
 private:
-	void InitDB();
+	BOOL InitDB();
 
 	char m_Name[20];
 
@@ -126,15 +110,11 @@ public:
 	CQuery db;
 	
 	int  m_ServerPort;
-	char m_DBLogin[20];
-	char m_DBPassword[20];
-	char m_DBName[20];
-	char m_ODBC[30];
 
 	EXTRAOBJ eObj[sOBJMAX];
 
 private:
-	void InitDB();
+	BOOL InitDB();
 
 	char m_Name[20];
 	int ServerCount;
@@ -178,14 +158,9 @@ public:
 	CQuery db;
 	
 	int  m_ServerPort;
-	char m_DBLogin[20];
-	char m_DBPassword[20];
-	char m_DBName[20];
-	char m_ODBC[30];
 	char m_CSIP[30];
 	int  UDPPort;
 	BYTE UseGoldChannel;
-	BYTE g_UseMD5;
 	BYTE UseSpecialDisconnect;
 	BYTE DisconnectInDB;
 	BYTE SpecialMove;
@@ -194,7 +169,7 @@ public:
 	JSEXTRAOBJ eObj[sOBJMAX];
 
 private:
-	void InitDB();
+	BOOL InitDB();
 
 	char m_Name[20];
 	int ServerCount;
@@ -224,16 +199,9 @@ public:
 	CQuery db;
 	
 	int  m_ServerPort;
-	char m_DBLogin[20];
-	char m_DBPassword[20];
-	char m_DBName[20];
-	char m_ODBC[30];
-
-	char m_DBName2[20];
-	char m_DBName3[20];
 
 private:
-	void InitDB();
+	BOOL InitDB();
 
 	char m_Name[20];
 	int ServerCount;

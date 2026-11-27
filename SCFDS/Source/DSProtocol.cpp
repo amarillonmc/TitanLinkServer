@@ -416,18 +416,8 @@ void JGPGetCharList(cDataServer * sManager, int aIndex, SDHP_GETCHARLIST * aRecv
 	// ----
 	lstrcpy(pCount->AccountId, szAccountID);
 	// ----
-	sManager->db.ExecQuery("SELECT Id FROM AccountCharacter WHERE Id='%s'", szAccountID);
-	// ----
-	if(sManager->db.Fetch() == SQL_NO_DATA)
-	{
-		sManager->db.Close();
-
-		sManager->db.ExecQuery("INSERT INTO AccountCharacter (Id) VALUES ('%s')", szAccountID);
-		sManager->db.Fetch();
-	}
-	// ----
+	sManager->db.ExecQuery("INSERT INTO AccountCharacter (Id) VALUES ('%s') ON DUPLICATE KEY UPDATE Id=Id", szAccountID);
 	sManager->db.Close();
-	// ----
 	sManager->db.ExecQuery("SELECT * FROM AccountCharacter WHERE Id='%s'", szAccountID);
 	// ----
 	sManager->db.Fetch();
@@ -472,9 +462,9 @@ void JGPGetCharList(cDataServer * sManager, int aIndex, SDHP_GETCHARLIST * aRecv
 					// ----
 					sManager->db.Close();
 					// ----
-					wsprintf(szTemp, "SELECT Inventory FROM Character WHERE Name='%s'", CharName[i]);
+					CQuery::FormatSql(szTemp, sizeof(szTemp), "SELECT Inventory FROM `Character` WHERE Name='%s'", CharName[i]);
 					// ----
-					if ( sManager->db.GetAsBinary(szTemp, btInvetory) < sizeof(pCL->dbInventory) ) 
+					if ( sManager->db.GetAsBinary(szTemp, btInvetory) < (int)sizeof(pCL->dbInventory) )
 					{
 						memset(btInvetory, -1, sizeof(btInvetory));
 					}
@@ -543,8 +533,8 @@ void JGCharacterCreateRequest(cDataServer * sManager, int aIndex, SDHP_CREATECHA
 	SDHP_CREATECHARRESULT pResult	= {0};
 	char szAccountID[11]			= {0};
 	char szName[11]					= {0};
-	TCHAR CharName[5][11]			= {0};
-	int iIndex						= 0;
+
+
 	// ----
 	pResult.ClassSkin				= aRecv->ClassSkin;
 	pResult.Number					= aRecv->Number;
@@ -558,77 +548,17 @@ void JGCharacterCreateRequest(cDataServer * sManager, int aIndex, SDHP_CREATECHA
 	memcpy(szName, aRecv->Name, 10);
 
 		
-	if((SQLSyntexCheck(szName) == TRUE)	&&
-	   (SpaceSyntexCheck(szName) == TRUE))
-	{	//Open Call 1
-		if(sManager->db.ExecQuery("SELECT * FROM AccountCharacter WHERE Id='%s'", szAccountID) == TRUE)
-		{
-			sManager->db.Fetch();
-			sManager->db.GetAsString("GameID1", CharName[0]);
-			sManager->db.GetAsString("GameID2", CharName[1]);
-			sManager->db.GetAsString("GameID3", CharName[2]);
-			sManager->db.GetAsString("GameID4", CharName[3]);
-			sManager->db.GetAsString("GameID5", CharName[4]);
-
-			for(iIndex = 0 ; iIndex < 5 ; iIndex++)
-			{
-				if(CharName[iIndex][0] == 0)
-				{
-					break;
-				}
-			}
-
-			if ( iIndex < 5 )
-			{
-				//OutputDebugString("memcpy(pResult.Name, aRecv->Name, 10)\n");
-				memcpy(pResult.Name, aRecv->Name, 10);
-				pResult.Pos = iIndex;
-				sManager->db.Close();	//Close Call 1
-
-				if ( (pResult.ClassSkin >> 4) < 0 || (pResult.ClassSkin >> 4) >  MAX_TYPE_PLAYER - 1 )
-				{
-					pResult.Result = 0;
-				}
-
-				//Open Call 2
-				sManager->db.ExecQuery("WZ_CreateCharacter '%s', '%s', '%d'",szAccountID, szName,
-					pResult.ClassSkin);
-				sManager->db.Fetch();
-				pResult.Result = sManager->db.GetResult(0);
-				sManager->db.Close();	//Close Call 2
-
-				if ( pResult.Result == 1 )
-				{
-					//Open Call 3
-					sManager->db.ExecQuery("UPDATE AccountCharacter SET GameID%d='%s' WHERE Id='%s'",
-						iIndex+1, szName, szAccountID);
-					sManager->db.Fetch();
-					sManager->db.Close();	//Close Call 3
-
-					//Open Call 4
-					sManager->db.ExecQuery("INSERT INTO SCFS5Quest (AccountID, Name) VALUES ('%s','%s')",szAccountID, szName);
-					sManager->db.Fetch();
-					sManager->db.Close();	//Close Call 4
-				}
-			}
-			else
-			{
-				sManager->db.Close();	//Close Call 1
-				pResult.Result = 2;
-			}
-		}
-		else
-		{
-			sManager->db.Close();	//Close Call 1
-			pResult.Result = 2;
-		}
-	}
-	else
-	{
-		pResult.Result = 2;
-	}
-
-	pResult.h.set(0x94, sizeof(pResult));
+	if (SQLSyntexCheck(szName) && SpaceSyntexCheck(szName) && (pResult.ClassSkin >> 4) < MAX_TYPE_PLAYER)
+    {
+        memcpy(pResult.Name, aRecv->Name, sizeof(aRecv->Name));
+        if (sManager->db.ExecQuery("CALL WZ_CreateCharacter('%s','%s',%d)", szAccountID, szName, pResult.ClassSkin)
+            && sManager->db.Fetch() != SQL_NO_DATA) {
+            pResult.Result = (BYTE)sManager->db.GetResult(0);
+            if (pResult.Result == 1) pResult.Pos = (BYTE)sManager->db.GetAsInteger("Slot");
+        }
+        sManager->db.Close();
+    }
+    pResult.h.set(0x94, sizeof(pResult));
 
 	sManager->DataSend(aIndex, (unsigned char*)&pResult, pResult.h.size);
 }
@@ -668,8 +598,7 @@ void JGCharDelRequest(cDataServer * sManager, int aIndex, SDHP_CHARDELETE * aRec
 	if ( pResult.Result == 1 )
 	{
 		//Open Call 1
-		if ( sManager->db.ExecQuery("DELETE FROM Character WHERE AccountID='%s' AND Name='%s'",
-				szAccountID, szName) == TRUE )
+		if ( sManager->db.ExecQuery("DELETE FROM `Character` WHERE AccountID='%s' AND Name='%s'", szAccountID, szName) == TRUE )
 		{
 			sManager->db.Fetch();
 			sManager->db.Close();	//Close Call 1
@@ -708,6 +637,33 @@ void JGCharDelRequest(cDataServer * sManager, int aIndex, SDHP_CHARDELETE * aRec
 }
 //---------------------------------------------------------------------------
 
+// A NULL blob denotes an unused field. An error or a damaged blob must
+// fail the load so a later save cannot overwrite the persisted character.
+template<size_t N>
+static bool LoadCharacterBlob(CQuery& db, const char* column, const char* name,
+                              const char* account, BYTE (&out)[N])
+{
+    char sql[256];
+    CQuery::FormatSql(sql, sizeof(sql),
+        "SELECT %s FROM `Character` WHERE Name='%s' AND AccountID='%s'", column, name, account);
+    const int bytes = db.GetAsBinary(sql, out);
+    db.Close();
+    if (bytes == 0) memset(out, 0xFF, sizeof(out));
+    return bytes == 0 || bytes == (int)sizeof(out);
+}
+
+// The 0x06 prefix is the original Win32 structure, including its tail
+// padding. Only this final byte extends the DS-to-GS wire format.
+template<class T>
+static void SendCharacterLoad(cDataServer* server, int index, const T& result, bool hasSavedPosition)
+{
+    BYTE packet[sizeof(T) + 1];
+    memcpy(packet, &result, sizeof(T));
+    packet[sizeof(T)] = (result.result == 1 && hasSavedPosition) ? 1 : 0;
+    PHeadSetW(packet, 0x06, sizeof(packet));
+    server->DataSend(index, packet, sizeof(packet));
+}
+
 void JGGetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOREQUEST * aRecv)
 {
 	//OutputDebugString("JGGetCharacterInfo\n");
@@ -718,9 +674,8 @@ void JGGetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOREQUE
 	char szTemp[256]					= {0};
 	// ----
 	BYTE btTemp2[256]					= {0};
-	BYTE btTemp[INVENTORY_BINARY_SIZE]	= {0};
 	// ----
-	PHeadSetW((LPBYTE)&pResult, 0x06, sizeof(pResult));
+	bool hasSavedPosition = false;
 	// ----
 	BuxConvert(aRecv->Name, 10);
 	// ----
@@ -740,9 +695,10 @@ void JGGetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOREQUE
 	   (SpaceSyntexCheck(szName) == TRUE))
 	{	
 		//Open Call 1
-		sManager->db.ExecQuery("SELECT cLevel, Class, LevelUpPoint, Experience, Strength, Dexterity, Vitality, Energy, Money, Life, MaxLife, Mana, MaxMana, MapNumber, MapPosX, MapPosY, MapDir, PkCount, PkLevel, PkTime, CtlCode, DbVersion, Leadership, ChatLimitTime, FruitPoint FROM Character WHERE Name='%s' AND AccountID='%s'", szName,szAccountID);
+		sManager->db.ExecQuery("SELECT HasSavedPosition, cLevel, Class, LevelUpPoint, Experience, Strength, Dexterity, Vitality, Energy, Money, Life, MaxLife, Mana, MaxMana, MapNumber, MapPosX, MapPosY, MapDir, PkCount, PkLevel, PkTime, CtlCode, DbVersion, Leadership, ChatLimitTime, FruitPoint FROM `Character` WHERE Name='%s' AND AccountID='%s'", szName, szAccountID);
 		if ( sManager->db.Fetch() != SQL_NO_DATA ) 
 		{
+			hasSavedPosition = (sManager->db.GetAsInteger("HasSavedPosition") == 1);
 			pResult.Level			= (short)sManager->db.GetAsInteger("cLevel"); 
 			pResult.Class			= (BYTE)sManager->db.GetAsInteger("Class");
 			pResult.LevelUpPoint	= sManager->db.GetAsInteger("LevelUpPoint");
@@ -771,42 +727,14 @@ void JGGetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOREQUE
 
 			sManager->db.Close();	//Close Call 1
 
-			wsprintf(szTemp, "SELECT Inventory from Character where Name='%s'", szName);
-			//Open Call 2
-			//if (sManager->db.GetAsBinary(szTemp, btTemp) < sizeof(pResult.dbInventory))
-			if (sManager->db.GetAsBinary(szTemp, btTemp) <= 0)
-			{
-				memset(btTemp, -1, sizeof(btTemp));
-			}
-			//OutputDebugString("memcpy(pResult.dbInventory, btTemp, sizeof(pResult.dbInventory));\n");
-			memcpy(pResult.dbInventory, btTemp, sizeof(pResult.dbInventory));
-			memset(btTemp, 0, sizeof(btTemp));
-			sManager->db.Close();	//Close Call 2
-
-			wsprintf(szTemp, "SELECT MagicList from Character where Name='%s'", szName);
-			//Open Call 3
-			//if (sManager->db.GetAsBinary(szTemp, btTemp) <= 0) 
-			if (sManager->db.GetAsBinary(szTemp, btTemp) < sizeof(pResult.dbMagicList)) 
-			{
-				memset(btTemp, -1, sizeof(btTemp));
-			}
-			//OutputDebugString("memcpy(pResult.dbMagicList, btTemp, sizeof(pResult.dbMagicList));\n");
-			memcpy(pResult.dbMagicList, btTemp, sizeof(pResult.dbMagicList));
-			memset(btTemp, 0, sizeof(btTemp));
-			sManager->db.Close();	//Close Call 3
-
-			wsprintf(szTemp, "SELECT Quest from Character where Name='%s'", szName);
-			//Open Call 4
-			if ( sManager->db.GetAsBinary(szTemp, btTemp) < sizeof(pResult.dbQuest) ) 
-			{
-				memset(btTemp, -1, sizeof(btTemp));
-			}
-			//OutputDebugString("memcpy(pResult.dbQuest, btTemp, sizeof(pResult.dbQuest));\n");
-			memcpy(pResult.dbQuest, btTemp, sizeof(pResult.dbQuest));
-			memset(btTemp, 0, sizeof(btTemp));
-			sManager->db.Close();	//Close Call 4
-
-			pResult.result = 1;
+			pResult.result = LoadCharacterBlob(sManager->db, "Inventory", szName, szAccountID, pResult.dbInventory)
+                && LoadCharacterBlob(sManager->db, "MagicList", szName, szAccountID, pResult.dbMagicList)
+                && LoadCharacterBlob(sManager->db, "Quest", szName, szAccountID, pResult.dbQuest);
+            if (!pResult.result) {
+                sManager->vLogAddC(2, "[DB] Could not load character data for %s", szName);
+                SendCharacterLoad(sManager, aIndex, pResult, hasSavedPosition);
+                return;
+            }
 			//Open Call 5
 			sManager->db.ExecQuery("UPDATE AccountCharacter SET GameIDC='%s' WHERE Id='%s'", szName, szAccountID);
 			sManager->db.Fetch();
@@ -816,7 +744,7 @@ void JGGetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOREQUE
 		}
 	}
 
-	sManager->DataSend(aIndex, (unsigned char*)&pResult, sizeof(pResult));
+	SendCharacterLoad(sManager, aIndex, pResult, hasSavedPosition);
 	// ----
 	if ( pResult.result == 1 )
 	{
@@ -841,7 +769,7 @@ void JGGetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOREQUE
 
 			sManager->db.Close();	//Call 1
 
-			wsprintf(szTemp, "SELECT SkillKey from OptionData where Name='%s'", szName);
+			CQuery::FormatSql(szTemp, sizeof(szTemp), "SELECT SkillKey from OptionData where Name='%s'", szName);
 			//Call 2
 			sManager->db.GetAsBinary(szTemp, btTemp2);
 			//OutputDebugString("memcpy(pSkillData.SkillKeyBuffer, btTemp2, sizeof(pSkillData.SkillKeyBuffer));\n");
@@ -868,9 +796,8 @@ void JGGetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOR
 	char szTemp[256]					= {0};
 	// ----
 	BYTE btTemp2[256]					= {0};
-	BYTE btTemp[INVENTORY_BINARY_SIZE]	= {0};
 	// ----
-	PHeadSetW((LPBYTE)&pResult, 0x06, sizeof(pResult));
+	bool hasSavedPosition = false;
 	// ----
 	BuxConvert(aRecv->Name, 10);
 	// ----
@@ -890,9 +817,10 @@ void JGGetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOR
 	   (SpaceSyntexCheck(szName) == TRUE))
 	{	
 		//Open Call 1
-		sManager->db.ExecQuery("SELECT cLevel, Class, LevelUpPoint, Experience, Strength, Dexterity, Vitality, Energy, Money, Life, MaxLife, Mana, MaxMana, MapNumber, MapPosX, MapPosY, MapDir, PkCount, PkLevel, PkTime, CtlCode, DbVersion, Leadership, ChatLimitTime, FruitPoint, SCFExtInventory, SCFUpdatedPShop FROM Character WHERE Name='%s' AND AccountID='%s'", szName,szAccountID);
+		sManager->db.ExecQuery("SELECT HasSavedPosition, cLevel, Class, LevelUpPoint, Experience, Strength, Dexterity, Vitality, Energy, Money, Life, MaxLife, Mana, MaxMana, MapNumber, MapPosX, MapPosY, MapDir, PkCount, PkLevel, PkTime, CtlCode, DbVersion, Leadership, ChatLimitTime, FruitPoint, SCFExtInventory, SCFUpdatedPShop FROM `Character` WHERE Name='%s' AND AccountID='%s'", szName, szAccountID);
 		if ( sManager->db.Fetch() != SQL_NO_DATA ) 
 		{
+			hasSavedPosition = (sManager->db.GetAsInteger("HasSavedPosition") == 1);
 			pResult.Level			= (short)sManager->db.GetAsInteger("cLevel"); 
 			pResult.Class			= (BYTE)sManager->db.GetAsInteger("Class");
 			pResult.LevelUpPoint	= sManager->db.GetAsInteger("LevelUpPoint");
@@ -924,42 +852,14 @@ void JGGetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOR
 
 			sManager->db.Close();	//Close Call 1
 
-			wsprintf(szTemp, "SELECT Inventory from Character where Name='%s'", szName);
-			//Open Call 2
-			//if (sManager->db.GetAsBinary(szTemp, btTemp) < sizeof(pResult.dbInventory))
-			if (sManager->db.GetAsBinary(szTemp, btTemp) <= 0)
-			{
-				memset(btTemp, -1, sizeof(btTemp));
-			}
-			//OutputDebugString("memcpy(pResult.dbInventory, btTemp, sizeof(pResult.dbInventory));\n");
-			memcpy(pResult.dbInventory, btTemp, sizeof(pResult.dbInventory));
-			memset(btTemp, 0, sizeof(btTemp));
-			sManager->db.Close();	//Close Call 2
-
-			wsprintf(szTemp, "SELECT MagicList from Character where Name='%s'", szName);
-			//Open Call 3
-			//if (sManager->db.GetAsBinary(szTemp, btTemp) <= 0) 
-			if (sManager->db.GetAsBinary(szTemp, btTemp) < sizeof(pResult.dbMagicList)) 
-			{
-				memset(btTemp, -1, sizeof(btTemp));
-			}
-			//OutputDebugString("memcpy(pResult.dbMagicList, btTemp, sizeof(pResult.dbMagicList));\n");
-			memcpy(pResult.dbMagicList, btTemp, sizeof(pResult.dbMagicList));
-			memset(btTemp, 0, sizeof(btTemp));
-			sManager->db.Close();	//Close Call 3
-
-			wsprintf(szTemp, "SELECT Quest from Character where Name='%s'", szName);
-			//Open Call 4
-			if ( sManager->db.GetAsBinary(szTemp, btTemp) < sizeof(pResult.dbQuest) ) 
-			{
-				memset(btTemp, -1, sizeof(btTemp));
-			}
-			//OutputDebugString("memcpy(pResult.dbQuest, btTemp, sizeof(pResult.dbQuest));\n");
-			memcpy(pResult.dbQuest, btTemp, sizeof(pResult.dbQuest));
-			memset(btTemp, 0, sizeof(btTemp));
-			sManager->db.Close();	//Close Call 4
-
-			pResult.result = 1;
+			pResult.result = LoadCharacterBlob(sManager->db, "Inventory", szName, szAccountID, pResult.dbInventory)
+                && LoadCharacterBlob(sManager->db, "MagicList", szName, szAccountID, pResult.dbMagicList)
+                && LoadCharacterBlob(sManager->db, "Quest", szName, szAccountID, pResult.dbQuest);
+            if (!pResult.result) {
+                sManager->vLogAddC(2, "[DB] Could not load character data for %s", szName);
+                SendCharacterLoad(sManager, aIndex, pResult, hasSavedPosition);
+                return;
+            }
 			//Open Call 5
 			sManager->db.ExecQuery("UPDATE AccountCharacter SET GameIDC='%s' WHERE Id='%s'", szName, szAccountID);
 			sManager->db.Fetch();
@@ -969,7 +869,7 @@ void JGGetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOR
 		}
 	}
 
-	sManager->DataSend(aIndex, (unsigned char*)&pResult, sizeof(pResult));
+	SendCharacterLoad(sManager, aIndex, pResult, hasSavedPosition);
 	// ----
 	if ( pResult.result == 1 )
 	{
@@ -994,7 +894,7 @@ void JGGetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOR
 
 			sManager->db.Close();	//Call 1
 
-			wsprintf(szTemp, "SELECT SkillKey from OptionData where Name='%s'", szName);
+			CQuery::FormatSql(szTemp, sizeof(szTemp), "SELECT SkillKey from OptionData where Name='%s'", szName);
 			//Call 2
 			sManager->db.GetAsBinary(szTemp, btTemp2);
 			//OutputDebugString("memcpy(pSkillData.SkillKeyBuffer, btTemp2, sizeof(pSkillData.SkillKeyBuffer));\n");
@@ -1034,26 +934,30 @@ void GJSetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVE
 		memcpy(dbMagicList, aRecv->dbMagicList, sizeof(aRecv->dbMagicList));
 		memcpy(dbQuest, aRecv->dbQuest, sizeof(aRecv->dbQuest));
 		// ----
-		sManager->db.ExecQuery("UPDATE Character SET cLevel=%d,Class=%d,LevelUpPoint=%d, Experience=%d, Strength=%d, Dexterity=%d, Vitality=%d, Energy=%d, Money=%d, Life=%d, MaxLife=%d, Mana=%d, MaxMana=%d, MapNumber=%d, MapPosX=%d, MapPosY=%d, MapDir=%d, PkCount=%d, PkLevel=%d, PkTime=%d, DbVersion=%d, Leadership=%d, ChatLimitTime=%d, FruitPoint=%d WHERE Name = '%s'",
-			aRecv->Level, aRecv->Class, aRecv->LevelUpPoint, aRecv->Exp, aRecv->Str, aRecv->Dex, aRecv->Vit, aRecv->Energy, aRecv->Money, aRecv->Life, aRecv->MaxLife, aRecv->Mana, aRecv->MaxMana, aRecv->MapNumber, aRecv->MapX, aRecv->MapY, aRecv->Dir, aRecv->PkCount, aRecv->PkLevel, aRecv->PkTime, aRecv->dbVersion, aRecv->Leadership, aRecv->ChatLitmitTime, aRecv->iFruitPoint, szName);
+		if (!sManager->db.BeginTransaction()) return;
+		bool saved = sManager->db.ExecQuery("UPDATE `Character` SET HasSavedPosition=1, cLevel=%d,Class=%d,LevelUpPoint=%d, Experience=%d, Strength=%d, Dexterity=%d, Vitality=%d, Energy=%d, Money=%d, Life=%d, MaxLife=%d, Mana=%d, MaxMana=%d, MapNumber=%d, MapPosX=%d, MapPosY=%d, MapDir=%d, PkCount=%d, PkLevel=%d, PkTime=%d, DbVersion=%d, Leadership=%d, ChatLimitTime=%d, FruitPoint=%d WHERE Name = '%s'", aRecv->Level, aRecv->Class, aRecv->LevelUpPoint, aRecv->Exp, aRecv->Str, aRecv->Dex, aRecv->Vit, aRecv->Energy, aRecv->Money, aRecv->Life, aRecv->MaxLife, aRecv->Mana, aRecv->MaxMana, aRecv->MapNumber, aRecv->MapX, aRecv->MapY, aRecv->Dir, aRecv->PkCount, aRecv->PkLevel, aRecv->PkTime, aRecv->dbVersion, aRecv->Leadership, aRecv->ChatLitmitTime, aRecv->iFruitPoint, szName);
 		sManager->db.Fetch();
 		sManager->db.Close();
 		// ----
-		wsprintf(szTemp, "UPDATE Character SET Inventory=? WHERE Name='%s'", szName);
-		sManager->db.SetAsBinary(szTemp, dbInventory, sizeof(dbInventory));
+		CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE `Character` SET Inventory=? WHERE Name='%s'", szName);
+		if (saved) saved = sManager->db.SetAsBinary(szTemp, dbInventory, sizeof(dbInventory));
 		sManager->db.Fetch();
 		sManager->db.Close();
 		// ----
-		wsprintf(szTemp, "UPDATE Character SET MagicList=? WHERE Name='%s'", szName);
-		sManager->db.SetAsBinary(szTemp, dbMagicList, sizeof(dbMagicList));
+		CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE `Character` SET MagicList=? WHERE Name='%s'", szName);
+		if (saved) saved = sManager->db.SetAsBinary(szTemp, dbMagicList, sizeof(dbMagicList));
 		sManager->db.Fetch();
 		sManager->db.Close();
 		// ----
-		wsprintf(szTemp, "UPDATE Character SET Quest=? WHERE Name='%s'", szName);
-		sManager->db.SetAsBinary(szTemp, dbQuest, sizeof(dbQuest));
+		CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE `Character` SET Quest=? WHERE Name='%s'", szName);
+		if (saved) saved = sManager->db.SetAsBinary(szTemp, dbQuest, sizeof(dbQuest));
 		sManager->db.Fetch();
 		sManager->db.Close();
 		// ----
+		if (!sManager->db.EndTransaction(saved) || !saved) {
+			sManager->vLogAddC(2, "[MySQL] Character save failed for %s", szName);
+			return;
+		}
 		if (aRecv->CharInfoSave == 1)
 		{
 			sManager->db.ExecQuery("INSERT INTO T_CurCharName (Name) VALUES('%s')", szName);
@@ -1084,26 +988,30 @@ void GJSetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFO
 		memcpy(dbMagicList, aRecv->dbMagicList, sizeof(aRecv->dbMagicList));
 		memcpy(dbQuest, aRecv->dbQuest, sizeof(aRecv->dbQuest));
 		// ----
-		sManager->db.ExecQuery("UPDATE Character SET cLevel=%d,Class=%d,LevelUpPoint=%d, Experience=%d, Strength=%d, Dexterity=%d, Vitality=%d, Energy=%d, Money=%d, Life=%d, MaxLife=%d, Mana=%d, MaxMana=%d, MapNumber=%d, MapPosX=%d, MapPosY=%d, MapDir=%d, PkCount=%d, PkLevel=%d, PkTime=%d, DbVersion=%d, Leadership=%d, ChatLimitTime=%d, FruitPoint=%d, SCFExtInventory=%d, SCFUpdatedPShop=1 WHERE Name = '%s'",
-			aRecv->Level, aRecv->Class, aRecv->LevelUpPoint, aRecv->Exp, aRecv->Str, aRecv->Dex, aRecv->Vit, aRecv->Energy, aRecv->Money, aRecv->Life, aRecv->MaxLife, aRecv->Mana, aRecv->MaxMana, aRecv->MapNumber, aRecv->MapX, aRecv->MapY, aRecv->Dir, aRecv->PkCount, aRecv->PkLevel, aRecv->PkTime, aRecv->dbVersion, aRecv->Leadership, aRecv->ChatLitmitTime, aRecv->iFruitPoint, aRecv->ExInventory, szName);
+		if (!sManager->db.BeginTransaction()) return;
+		bool saved = sManager->db.ExecQuery("UPDATE `Character` SET HasSavedPosition=1, cLevel=%d,Class=%d,LevelUpPoint=%d, Experience=%d, Strength=%d, Dexterity=%d, Vitality=%d, Energy=%d, Money=%d, Life=%d, MaxLife=%d, Mana=%d, MaxMana=%d, MapNumber=%d, MapPosX=%d, MapPosY=%d, MapDir=%d, PkCount=%d, PkLevel=%d, PkTime=%d, DbVersion=%d, Leadership=%d, ChatLimitTime=%d, FruitPoint=%d, SCFExtInventory=%d, SCFUpdatedPShop=1 WHERE Name = '%s'", aRecv->Level, aRecv->Class, aRecv->LevelUpPoint, aRecv->Exp, aRecv->Str, aRecv->Dex, aRecv->Vit, aRecv->Energy, aRecv->Money, aRecv->Life, aRecv->MaxLife, aRecv->Mana, aRecv->MaxMana, aRecv->MapNumber, aRecv->MapX, aRecv->MapY, aRecv->Dir, aRecv->PkCount, aRecv->PkLevel, aRecv->PkTime, aRecv->dbVersion, aRecv->Leadership, aRecv->ChatLitmitTime, aRecv->iFruitPoint, aRecv->ExInventory, szName);
 		sManager->db.Fetch();
 		sManager->db.Close();
 		// ----
-		wsprintf(szTemp, "UPDATE Character SET Inventory=? WHERE Name='%s'", szName);
-		sManager->db.SetAsBinary(szTemp, dbInventory, sizeof(dbInventory));
+		CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE `Character` SET Inventory=? WHERE Name='%s'", szName);
+		if (saved) saved = sManager->db.SetAsBinary(szTemp, dbInventory, sizeof(dbInventory));
 		sManager->db.Fetch();
 		sManager->db.Close();
 		// ----
-		wsprintf(szTemp, "UPDATE Character SET MagicList=? WHERE Name='%s'", szName);
-		sManager->db.SetAsBinary(szTemp, dbMagicList, sizeof(dbMagicList));
+		CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE `Character` SET MagicList=? WHERE Name='%s'", szName);
+		if (saved) saved = sManager->db.SetAsBinary(szTemp, dbMagicList, sizeof(dbMagicList));
 		sManager->db.Fetch();
 		sManager->db.Close();
 		// ----
-		wsprintf(szTemp, "UPDATE Character SET Quest=? WHERE Name='%s'", szName);
-		sManager->db.SetAsBinary(szTemp, dbQuest, sizeof(dbQuest));
+		CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE `Character` SET Quest=? WHERE Name='%s'", szName);
+		if (saved) saved = sManager->db.SetAsBinary(szTemp, dbQuest, sizeof(dbQuest));
 		sManager->db.Fetch();
 		sManager->db.Close();
 		// ----
+		if (!sManager->db.EndTransaction(saved) || !saved) {
+			sManager->vLogAddC(2, "[MySQL] Character save failed for %s", szName);
+			return;
+		}
 		if (aRecv->CharInfoSave == 1)
 		{
 			sManager->db.ExecQuery("INSERT INTO T_CurCharName (Name) VALUES('%s')", szName);
@@ -1141,7 +1049,7 @@ void DGGetWarehouseList(cDataServer * sManager, int aIndex, SDHP_GETWAREHOUSEDB 
 	if ( sManager->db.Fetch() == SQL_NO_DATA || bRet == FALSE )
 	{
 		sManager->db.Close();
-		sManager->db.ExecQuery("INSERT INTO warehouse (AccountID, Money, EndUseDate, DbVersion) VALUES ('%s',0, getdate(), 3)", szAccountID);
+		sManager->db.ExecQuery("INSERT INTO warehouse (AccountID, Money, EndUseDate, DbVersion) VALUES ('%s',0, NOW(), 3)", szAccountID);
 		sManager->db.Fetch();
 		sManager->db.Close();
 		// ----
@@ -1161,7 +1069,7 @@ void DGGetWarehouseList(cDataServer * sManager, int aIndex, SDHP_GETWAREHOUSEDB 
 	// ----
 	sManager->db.Close();
 	// ----
-	wsprintf(szTemp, "SELECT Items FROM warehouse WHERE AccountID='%s'", szAccountID);
+	CQuery::FormatSql(szTemp, sizeof(szTemp), "SELECT Items FROM warehouse WHERE AccountID='%s'", szAccountID);
 	// ----
 	if ( sManager->db.GetAsBinary(szTemp, pResult.dbItems) <= 0 )
 	{
@@ -1202,7 +1110,7 @@ void DGGetWarehouseListS6E2(cDataServer * sManager, int aIndex, SDHP_GETWAREHOUS
 	if ( sManager->db.Fetch() == SQL_NO_DATA || bRet == FALSE )
 	{
 		sManager->db.Close();
-		sManager->db.ExecQuery("INSERT INTO warehouse (AccountID, Money, EndUseDate, DbVersion) VALUES ('%s',0, getdate(), 3)", szAccountID);
+		sManager->db.ExecQuery("INSERT INTO warehouse (AccountID, Money, EndUseDate, DbVersion) VALUES ('%s',0, NOW(), 3)", szAccountID);
 		sManager->db.Fetch();
 		sManager->db.Close();
 		// ----
@@ -1222,7 +1130,7 @@ void DGGetWarehouseListS6E2(cDataServer * sManager, int aIndex, SDHP_GETWAREHOUS
 	// ----
 	sManager->db.Close();
 	// ----
-	wsprintf(szTemp, "SELECT Items FROM warehouse WHERE AccountID='%s'", szAccountID);
+	CQuery::FormatSql(szTemp, sizeof(szTemp), "SELECT Items FROM warehouse WHERE AccountID='%s'", szAccountID);
 	// ----
 	if ( sManager->db.GetAsBinary(szTemp, pResult.dbItems) <= 0 )
 	{
@@ -1251,7 +1159,7 @@ void GDSetWarehouseList(cDataServer * sManager, int aIndex, SDHP_GETWAREHOUSEDB_
 	sManager->db.Fetch();
 	sManager->db.Close();
 	// ----
-	wsprintf(szTemp, "UPDATE warehouse SET Items=? WHERE AccountID='%s'", szAccountID);
+	CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE warehouse SET Items=? WHERE AccountID='%s'", szAccountID);
 	// ----
 	sManager->db.SetAsBinary(szTemp, aRecv->dbItems, sizeof(aRecv->dbItems));
 	sManager->db.Fetch();
@@ -1273,7 +1181,7 @@ void GDSetWarehouseListS6E2(cDataServer * sManager, int aIndex, SDHP_GETWAREHOUS
 	sManager->db.Fetch();
 	sManager->db.Close();
 	// ----
-	wsprintf(szTemp, "UPDATE warehouse SET Items=? WHERE AccountID='%s'", szAccountID);
+	CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE warehouse SET Items=? WHERE AccountID='%s'", szAccountID);
 	// ----
 	sManager->db.SetAsBinary(szTemp, aRecv->dbItems, sizeof(aRecv->dbItems));
 	sManager->db.Fetch();
@@ -1295,7 +1203,7 @@ void GDUserItemSave(cDataServer * sManager, int aIndex, SDHP_DBCHAR_ITEMSAVE * a
 	//sManager->db.Fetch();
 	//sManager->db.Close();
 	// ----
-	wsprintf(szTemp, "UPDATE Character SET Inventory=? WHERE Name='%s'", szName);
+	CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE `Character` SET Inventory=? WHERE Name='%s'", szName);
 	// ----
 	sManager->db.SetAsBinary(szTemp, aRecv->dbInventory, sizeof(aRecv->dbInventory));
 	sManager->db.Fetch();
@@ -1329,7 +1237,7 @@ void ItemSerialCreateRecv(cDataServer * sManager, int aIndex, SDHP_ITEMCREATE * 
 	// ----
 	pResult.h.set(0x52, sizeof(pResult));
 	// ----
-	sManager->db.ExecQuery("EXEC WZ_GetItemSerial");
+	sManager->db.ExecQuery("CALL WZ_GetItemSerial()");
 	sManager->db.Fetch();
 	// ----
 	Number				= sManager->db.GetResult(0);
@@ -1364,7 +1272,7 @@ void PetItemSerialCreateRecv(cDataServer * sManager, int aIndex, SDHP_ITEMCREATE
 	// ----
 	pResult.h.set(0x52, sizeof(pResult));
 	// ----
-	sManager->db.ExecQuery("EXEC WZ_GetItemSerial");
+	sManager->db.ExecQuery("CALL WZ_GetItemSerial()");
 	sManager->db.Fetch();
 	// ----
 	Number = sManager->db.GetResult(0);
@@ -1519,7 +1427,7 @@ void DGOptionDataRecv(cDataServer * sManager, int aIndex, SDHP_SKILLKEYDATA * aR
 		sManager->db.Fetch();
 		sManager->db.Close();	//Close Call 3
 	}
-	wsprintf(szTemp, "UPDATE OptionData SET SkillKey=? where Name='%s'", szName);
+	CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE OptionData SET SkillKey=? where Name='%s'", szName);
 
 	//Open Call 4
 	sManager->db.SetAsBinary(szTemp, aRecv->SkillKeyBuffer, sizeof(aRecv->SkillKeyBuffer));
@@ -1547,7 +1455,7 @@ void GS_DGAnsOwnerGuildMaster(cDataServer * sManager, int aIndex, CSP_REQ_OWNERG
 	pResult.wMapSvrNum	= aRecv->wMapSvrNum;
 	pResult.iResult		= 0;
 	// ----
-	bRet = sManager->db.ExecQuery("EXEC WZ_CS_GetOwnerGuildMaster %d",aRecv->wMapSvrNum);
+	bRet = sManager->db.ExecQuery("CALL WZ_CS_GetOwnerGuildMaster(%d)", aRecv->wMapSvrNum);
 	// ----
 	if ((bRet == TRUE) && (sManager->db.Fetch() != SQL_NO_DATA))
 	{
@@ -1579,7 +1487,7 @@ void GS_DGAnsCastleNpcBuy(cDataServer * sManager, int aIndex, CSP_REQ_NPCBUY * a
 	pResult.wMapSvrNum	= aRecv->wMapSvrNum;
 	pResult.iResult		= 0;
 	// ----
-	bRet = sManager->db.ExecQuery("EXEC WZ_CS_ReqNpcBuy %d,%d,%d,%d,%d,%d,%d,%d,%d,%d",aRecv->wMapSvrNum,aRecv->iNpcNumber,aRecv->iNpcIndex,aRecv->iNpcDfLevel,aRecv->iNpcRgLevel,aRecv->iNpcMaxHp,aRecv->iNpcHp,aRecv->btNpcX,aRecv->btNpcY,aRecv->btNpcDIR);
+	bRet = sManager->db.ExecQuery("CALL WZ_CS_ReqNpcBuy(%d,%d,%d,%d,%d,%d,%d,%d,%d,%d)", aRecv->wMapSvrNum, aRecv->iNpcNumber, aRecv->iNpcIndex, aRecv->iNpcDfLevel, aRecv->iNpcRgLevel, aRecv->iNpcMaxHp, aRecv->iNpcHp, aRecv->btNpcX, aRecv->btNpcY, aRecv->btNpcDIR);
 	// ----
 	if ((bRet == TRUE) && (sManager->db.Fetch() != SQL_NO_DATA))
 	{
@@ -1610,7 +1518,7 @@ void GS_DGAnsCastleNpcRepair(cDataServer * sManager, int aIndex, CSP_REQ_NPCREPA
 	pResult.iNpcMaxHp	= 0;
 	pResult.iNpcHpl		= 0;
 	// ----
-	bRet = sManager->db.ExecQuery("EXEC WZ_CS_ReqNpcRepair %d,%d,%d",aRecv->wMapSvrNum,aRecv->iNpcNumber,aRecv->iNpcIndex);
+	bRet = sManager->db.ExecQuery("CALL WZ_CS_ReqNpcRepair(%d,%d,%d)", aRecv->wMapSvrNum, aRecv->iNpcNumber, aRecv->iNpcIndex);
 	// ----
 	if ((bRet == TRUE) && (sManager->db.Fetch() != SQL_NO_DATA))
 	{
@@ -1643,7 +1551,7 @@ void GS_DGAnsCastleNpcUpgrade(cDataServer * sManager, int aIndex, CSP_REQ_NPCUPG
 	pResult.wMapSvrNum	= aRecv->wMapSvrNum;
 	pResult.iResult		= 0;
 	// ----
-	bRet = sManager->db.ExecQuery("EXEC WZ_CS_ReqNpcUpgrade %d,%d,%d,%d,%d",aRecv->wMapSvrNum,aRecv->iNpcNumber,aRecv->iNpcIndex,aRecv->iNpcUpType,aRecv->iNpcUpValue);
+	bRet = sManager->db.ExecQuery("CALL WZ_CS_ReqNpcUpgrade(%d,%d,%d,%d,%d)", aRecv->wMapSvrNum, aRecv->iNpcNumber, aRecv->iNpcIndex, aRecv->iNpcUpType, aRecv->iNpcUpValue);
 	// ----
 	if ((bRet == TRUE) && (sManager->db.Fetch() != SQL_NO_DATA))
 	{
@@ -1673,7 +1581,7 @@ void GS_DGAnsTaxInfo(cDataServer * sManager, int aIndex, CSP_REQ_TAXINFO * aRecv
 	pResult.iTaxRateChaos	= 0;
 	pResult.iTaxRateStore	= 0;
 
-	bRet = sManager->db.ExecQuery("EXEC WZ_CS_GetCastleTaxInfo %d",aRecv->wMapSvrNum);
+	bRet = sManager->db.ExecQuery("CALL WZ_CS_GetCastleTaxInfo(%d)", aRecv->wMapSvrNum);
 	if ((bRet == TRUE) && (sManager->db.Fetch() != SQL_NO_DATA))
 	{
 		pResult.iResult			= 1;
@@ -1701,7 +1609,7 @@ void GS_DGAnsTaxRateChange(cDataServer * sManager, int aIndex, CSP_REQ_TAXRATECH
 	pResult.iTaxRate = aRecv->iTaxRate;
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_ModifyTaxRate %d,%d,%d",aRecv->wMapSvrNum,aRecv->iTaxKind,aRecv->iTaxRate);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_ModifyTaxRate(%d,%d,%d)", aRecv->wMapSvrNum, aRecv->iTaxKind, aRecv->iTaxRate);
 	if (bRet == TRUE )
 	{
 		if(sManager->db.Fetch() != SQL_NO_DATA)
@@ -1730,7 +1638,7 @@ void GS_DGAnsCastleMoneyChange(cDataServer * sManager, int aIndex, CSP_REQ_MONEY
 	pResult.iResult = 0;
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_ModifyMoney %d,%d",aRecv->wMapSvrNum,aRecv->iMoneyChanged);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_ModifyMoney(%d,%d)", aRecv->wMapSvrNum, aRecv->iMoneyChanged);
 	if (bRet == TRUE )
 	{
 		if(sManager->db.Fetch() != SQL_NO_DATA)
@@ -1762,7 +1670,7 @@ void GS_DGAnsSiegeDateChange(cDataServer * sManager, int aIndex, CSP_REQ_SDEDCHA
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	pResult.wStartYear = aRecv->wStartYear;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_ModifyCastleSchedule %d, '%d-%d-%d 00:00:00', '%d-%d-%d 00:00:00'",aRecv->wMapSvrNum,aRecv->wStartYear,aRecv->btStartMonth,aRecv->btStartDay,aRecv->wEndYear,aRecv->btEndMonth,aRecv->btEndDay);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_ModifyCastleSchedule(%d, '%d-%d-%d 00:00:00', '%d-%d-%d 00:00:00')", aRecv->wMapSvrNum, aRecv->wStartYear, aRecv->btStartMonth, aRecv->btStartDay, aRecv->wEndYear, aRecv->btEndMonth, aRecv->btEndDay);
 	if (bRet == TRUE )
 	{
 		if(sManager->db.Fetch() != SQL_NO_DATA)
@@ -1799,7 +1707,7 @@ void GS_DGAnsGuildMarkRegInfo(cDataServer * sManager, int aIndex, CSP_REQ_GUILDR
 	strcpy(pResult.szGuildName,szGuild);
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_GetGuildMarkRegInfo %d, '%s'",aRecv->wMapSvrNum,szGuild);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_GetGuildMarkRegInfo(%d, '%s')", aRecv->wMapSvrNum, szGuild);
 	if (bRet == TRUE )
 	{
 		if(sManager->db.Fetch() != SQL_NO_DATA)
@@ -1827,7 +1735,7 @@ void GS_DGAnsSiegeEndedChange(cDataServer * sManager, int aIndex, CSP_REQ_SIEGEE
 	pResult.iResult = 0;
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_ModifySiegeEnd %d, %d",aRecv->wMapSvrNum,aRecv->bIsSiegeEnded);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_ModifySiegeEnd(%d, %d)", aRecv->wMapSvrNum, aRecv->bIsSiegeEnded);
 	if (bRet == TRUE )
 	{
 		if(sManager->db.Fetch() != SQL_NO_DATA)
@@ -1854,7 +1762,7 @@ void GS_DGAnsCastleOwnerChange(cDataServer * sManager, int aIndex, CSP_REQ_CASTL
 	memcpy(pResult.szOwnerGuildName,aRecv->szOwnerGuildName,8);
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_ModifyCastleOwnerInfo %d, %d, '%s'",aRecv->wMapSvrNum,aRecv->bIsCastleOccupied,aRecv->szOwnerGuildName);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_ModifyCastleOwnerInfo(%d, %d, '%s')", aRecv->wMapSvrNum, aRecv->bIsCastleOccupied, aRecv->szOwnerGuildName);
 	if (bRet == TRUE )
 	{
 		if(sManager->db.Fetch() != SQL_NO_DATA)
@@ -1881,7 +1789,7 @@ void GS_DGAnsRegAttackGuild(cDataServer * sManager, int aIndex, CSP_REQ_REGATTAC
 	memcpy(pResult.szEnemyGuildName,aRecv->szEnemyGuildName,8);
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_ReqRegAttackGuild %d, '%s'",aRecv->wMapSvrNum,aRecv->szEnemyGuildName);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_ReqRegAttackGuild(%d, '%s')", aRecv->wMapSvrNum, aRecv->szEnemyGuildName);
 	if (bRet == TRUE )
 	{
 		if(sManager->db.Fetch() != SQL_NO_DATA)
@@ -1905,7 +1813,7 @@ void GS_DGAnsRestartCastleState(cDataServer * sManager, int aIndex, CSP_REQ_CAST
 	pResult.iResult = 0;
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_ResetCastleSiege %d",aRecv->wMapSvrNum);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_ResetCastleSiege(%d)", aRecv->wMapSvrNum);
 	if (bRet == TRUE )
 	{
 		if(sManager->db.Fetch() != SQL_NO_DATA)
@@ -1949,7 +1857,7 @@ void GS_DGAnsRegGuildMark(cDataServer * sManager, int aIndex, CSP_REQ_GUILDREGMA
 	memcpy(pResult.szGuildName,aRecv->szGuildName,8);
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_ReqRegGuildMark %d, '%s'",aRecv->wMapSvrNum,aRecv->szGuildName);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_ReqRegGuildMark(%d, '%s')", aRecv->wMapSvrNum, aRecv->szGuildName);
 	if (bRet == TRUE )
 	{
 		if(sManager->db.Fetch() != SQL_NO_DATA)
@@ -1977,7 +1885,7 @@ void GS_DGAnsGuildMarkReset(cDataServer * sManager, int aIndex, CSP_REQ_GUILDRES
 	memcpy(pResult.szGuildName,aRecv->szGuildName,8);
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_ModifyGuildMarkReset %d, '%s'",aRecv->wMapSvrNum,aRecv->szGuildName);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_ModifyGuildMarkReset(%d, '%s')", aRecv->wMapSvrNum, aRecv->szGuildName);
 	if (bRet == TRUE )
 	{
 		if( sManager->db.Fetch() != SQL_NO_DATA)
@@ -2006,7 +1914,7 @@ void GS_DGAnsGuildSetGiveUp(cDataServer * sManager, int aIndex, CSP_REQ_GUILDSET
 	memcpy(pResult.szGuildName,aRecv->szGuildName,8);
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_ModifyGuildGiveUp %d, '%s', %d",aRecv->wMapSvrNum,aRecv->szGuildName,aRecv->bIsGiveUp);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_ModifyGuildGiveUp(%d, '%s', %d)", aRecv->wMapSvrNum, aRecv->szGuildName, aRecv->bIsGiveUp);
 	if (bRet == TRUE )
 	{
 		if( sManager->db.Fetch() != SQL_NO_DATA)
@@ -2032,7 +1940,7 @@ void GS_DGAnsNpcRemove(cDataServer * sManager, int aIndex, CSP_REQ_NPCREMOVE * a
 	pResult.iResult = 0;
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_ReqNpcRemove %d, %d, %d",aRecv->wMapSvrNum,aRecv->iNpcNumber,aRecv->iNpcIndex);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_ReqNpcRemove(%d, %d, %d)", aRecv->wMapSvrNum, aRecv->iNpcNumber, aRecv->iNpcIndex);
 	if (bRet == TRUE )
 	{
 		if( sManager->db.Fetch() != SQL_NO_DATA)
@@ -2074,7 +1982,7 @@ void GS_DGAnsCastleTributeMoney(cDataServer * sManager, int aIndex, CSP_REQ_CAST
 	pResult.iResult = 0;
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_ModifyMoney %d, %d",aRecv->wMapSvrNum,aRecv->iCastleTributeMoney);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_ModifyMoney(%d, %d)", aRecv->wMapSvrNum, aRecv->iCastleTributeMoney);
 	if (bRet == TRUE )
 	{
 		if( sManager->db.Fetch() != SQL_NO_DATA)
@@ -2097,7 +2005,7 @@ void GS_DGAnsResetCastleTaxInfo(cDataServer * sManager, int aIndex, CSP_REQ_RESE
 	pResult.iResult = 0;
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_ResetCastleTaxInfo %d",aRecv->wMapSvrNum);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_ResetCastleTaxInfo(%d)", aRecv->wMapSvrNum);
 	if (bRet == TRUE )
 	{
 		if( sManager->db.Fetch() != SQL_NO_DATA)
@@ -2120,7 +2028,7 @@ void GS_DGAnsResetSiegeGuildInfo(cDataServer * sManager, int aIndex, CSP_REQ_RES
 	pResult.iResult = 0;
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_ResetSiegeGuildInfo %d",aRecv->wMapSvrNum);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_ResetSiegeGuildInfo(%d)", aRecv->wMapSvrNum);
 	if (bRet == TRUE )
 	{
 		if( sManager->db.Fetch() != SQL_NO_DATA)
@@ -2143,7 +2051,7 @@ void GS_DGAnsResetRegSiegeInfo(cDataServer * sManager, int aIndex, CSP_REQ_RESET
 	pResult.iResult = 0;
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_ResetRegSiegeInfo %d",aRecv->wMapSvrNum);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_ResetRegSiegeInfo(%d)", aRecv->wMapSvrNum);
 	if (bRet == TRUE )
 	{
 		if( sManager->db.Fetch() != SQL_NO_DATA)
@@ -2190,7 +2098,7 @@ void GS_DGAnsCastleInitData(cDataServer * sManager, int aIndex, CSP_REQ_CSINITDA
 	int lOfs=sizeof(CSP_ANS_CSINITDATA);
 
 	//Open Call 1
-	bRet = sManager->db.ExecQuery("EXEC WZ_CS_GetCastleTotalInfo %d,%d",aRecv->wMapSvrNum,aRecv->iCastleEventCycle);
+	bRet = sManager->db.ExecQuery("CALL WZ_CS_GetCastleTotalInfo(%d,%d)", aRecv->wMapSvrNum, aRecv->iCastleEventCycle);
 	if (bRet == TRUE )
 	{
 		if( sManager->db.Fetch() != SQL_NO_DATA)
@@ -2214,7 +2122,7 @@ void GS_DGAnsCastleInitData(cDataServer * sManager, int aIndex, CSP_REQ_CSINITDA
 			sManager->db.Close();	//Close Call 1
 
 			//Open Call 2
-			bRet = sManager->db.ExecQuery("EXEC WZ_CS_GetCastleNpcInfo %d",aRecv->wMapSvrNum);
+			bRet = sManager->db.ExecQuery("CALL WZ_CS_GetCastleNpcInfo(%d)", aRecv->wMapSvrNum);
 			if (bRet == TRUE )
 			{
 				if( sManager->db.Fetch() != SQL_NO_DATA)
@@ -2271,7 +2179,7 @@ void GS_DGAnsAllGuildMarkRegInfo(cDataServer * sManager, int aIndex, CSP_REQ_ALL
 	
 	int lOfs=sizeof(CSP_ANS_ALLGUILDREGINFO);
 
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_GetAllGuildMarkRegInfo %d",aRecv->wMapSvrNum);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_GetAllGuildMarkRegInfo(%d)", aRecv->wMapSvrNum);
 	if (bRet == TRUE )
 	{
 		if( sManager->db.Fetch() != SQL_NO_DATA)
@@ -2325,7 +2233,7 @@ void GS_DGAnsFirstCreateNPC(cDataServer * sManager, int aIndex, CSP_REQ_NPCSAVED
 				CSP_NPCSAVEDATA * NPCInfo = (CSP_NPCSAVEDATA*)((LPBYTE)aRecv + lOfs);
 
 				//Open Call 2
-				bRet = sManager->db.ExecQuery("EXEC WZ_CS_ReqNpcBuy %d, %d, %d, %d, %d, %d, %d, %d, %d, %d",aRecv->wMapSvrNum,NPCInfo->iNpcNumber,NPCInfo->iNpcIndex,NPCInfo->iNpcDfLevel,NPCInfo->iNpcRgLevel,NPCInfo->iNpcMaxHp,NPCInfo->iNpcHp,NPCInfo->btNpcX,NPCInfo->btNpcY,NPCInfo->btNpcDIR);
+				bRet = sManager->db.ExecQuery("CALL WZ_CS_ReqNpcBuy(%d, %d, %d, %d, %d, %d, %d, %d, %d, %d)", aRecv->wMapSvrNum, NPCInfo->iNpcNumber, NPCInfo->iNpcIndex, NPCInfo->iNpcDfLevel, NPCInfo->iNpcRgLevel, NPCInfo->iNpcMaxHp, NPCInfo->iNpcHp, NPCInfo->btNpcX, NPCInfo->btNpcY, NPCInfo->btNpcDIR);
 				if (bRet != TRUE )
 				{
 					sManager->db.Close();	//Close Call 2
@@ -2406,7 +2314,7 @@ void GS_DGAnsCalcRegGuildList(cDataServer * sManager, int aIndex, CSP_REQ_CALCRE
 	
 	int lOfs=sizeof(CSP_ANS_CALCREGGUILDLIST);
 
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CS_GetCalcRegGuildList %d",aRecv->wMapSvrNum);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CS_GetCalcRegGuildList(%d)", aRecv->wMapSvrNum);
 	if (bRet == TRUE )
 	{
 		if( sManager->db.Fetch() != SQL_NO_DATA)
@@ -2458,7 +2366,7 @@ void GS_DGAnsCsGulidUnionInfo(cDataServer * sManager, int aIndex, CSP_REQ_CSGUIL
 		char szGuildName[9] = {0};
 		memcpy(szGuildName,aRecvBody[i].szGuildName,8);
 
-		if(sManager->db.ExecQuery("EXEC WZ_CS_GetCsGuildUnionInfo '%s'",szGuildName) == TRUE && sManager->db.Fetch() != SQL_NO_DATA)
+		if(sManager->db.ExecQuery("CALL WZ_CS_GetCsGuildUnionInfo('%s')", szGuildName) == TRUE && sManager->db.Fetch() != SQL_NO_DATA)
 		{
 			do
 			{
@@ -2544,7 +2452,7 @@ void GS_DGAnsCsGulidUnionInfo(cDataServer * sManager, int aIndex, CSP_REQ_CSGUIL
 
 void GS_DGAnsCsSaveTotalGuildInfo(cDataServer * sManager, int aIndex, CSP_REQ_CSSAVETOTALGUILDINFO * aRecv) 
 {
-	sManager->db.ExecQuery("DELETE MuCastle_SIEGE_GUILDLIST WHERE MAP_SVR_GROUP = %d",aRecv->wMapSvrNum);
+	sManager->db.ExecQuery("DELETE FROM MuCastle_SIEGE_GUILDLIST WHERE MAP_SVR_GROUP = %d",aRecv->wMapSvrNum);
 	sManager->db.Close();
 
 	CSP_ANS_CSSAVETOTALGUILDINFO pMsg;
@@ -2562,8 +2470,7 @@ void GS_DGAnsCsSaveTotalGuildInfo(cDataServer * sManager, int aIndex, CSP_REQ_CS
 		char szGuildName[9] = {0};
 		memcpy(szGuildName,lpMsgBody[i].szGuildName,8);
 
-		if(sManager->db.ExecQuery("EXEC WZ_CS_SetSiegeGuildInfo %d, '%s', %d, %d",
-			aRecv->wMapSvrNum,szGuildName,lpMsgBody[i].iCsGuildID,lpMsgBody[i].iGuildInvolved) == TRUE)
+		if(sManager->db.ExecQuery("CALL WZ_CS_SetSiegeGuildInfo(%d, '%s', %d, %d)", aRecv->wMapSvrNum, szGuildName, lpMsgBody[i].iCsGuildID, lpMsgBody[i].iGuildInvolved) == TRUE)
 		{
 
 		}
@@ -2623,7 +2530,7 @@ void GS_DGAnsCsLoadTotalGuildInfo(cDataServer * sManager, int aIndex, CSP_REQ_CS
 
 	int iCount = 0;
 
-	if(sManager->db.ExecQuery("EXEC WZ_CS_GetSiegeGuildInfo %d",aRecv->wMapSvrNum) == TRUE && sManager->db.Fetch() != SQL_NO_DATA)
+	if(sManager->db.ExecQuery("CALL WZ_CS_GetSiegeGuildInfo(%d)", aRecv->wMapSvrNum) == TRUE && sManager->db.Fetch() != SQL_NO_DATA)
 	{
 		lpMsg->iResult = TRUE;
 		do
@@ -2713,7 +2620,7 @@ void GS_DGAnsCastleNpcUpdate(cDataServer * sManager, int aIndex, CSP_REQ_NPCUPDA
 			while(Counter<aRecv->iCount)
 			{
 				CSP_NPCUPDATEDATA * NPCInfo = (CSP_NPCUPDATEDATA*)((LPBYTE)aRecv + lOfs);
-				bRet = sManager->db.ExecQuery("EXEC WZ_CS_ReqNpcUpdate %d, %d, %d, %d, %d, %d, %d, %d, %d, %d",aRecv->wMapSvrNum,NPCInfo->iNpcNumber,NPCInfo->iNpcIndex,NPCInfo->iNpcDfLevel,NPCInfo->iNpcRgLevel,NPCInfo->iNpcMaxHp,NPCInfo->iNpcHp,NPCInfo->btNpcX,NPCInfo->btNpcY,NPCInfo->btNpcDIR);
+				bRet = sManager->db.ExecQuery("CALL WZ_CS_ReqNpcUpdate(%d, %d, %d, %d, %d, %d, %d, %d, %d, %d)", aRecv->wMapSvrNum, NPCInfo->iNpcNumber, NPCInfo->iNpcIndex, NPCInfo->iNpcDfLevel, NPCInfo->iNpcRgLevel, NPCInfo->iNpcMaxHp, NPCInfo->iNpcHp, NPCInfo->btNpcX, NPCInfo->btNpcY, NPCInfo->btNpcDIR);
 				if (bRet != TRUE )
 				{
 					sManager->db.Close();
@@ -2754,7 +2661,7 @@ void DGAnsCrywolfInfoLoad(cDataServer * sManager, int aIndex, CWP_REQ_CRYWOLFINF
 	pResult.iCrywolfState = 0;
 	pResult.iOccupationState = 0;
 	
-	BOOL bRet = sManager->db.ExecQuery("EXEC WZ_CW_InfoLoad %d",aRecv->wMapSvrNum);
+	BOOL bRet = sManager->db.ExecQuery("CALL WZ_CW_InfoLoad(%d)", aRecv->wMapSvrNum);
 	if (bRet == TRUE )
 	{
 		if( sManager->db.Fetch() != SQL_NO_DATA)

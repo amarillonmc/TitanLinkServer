@@ -36,10 +36,10 @@ SELECT TOP 1000 [id]
 */
 void PSDataInsert(cDataServer * sManager, int aIndex, SDHP_POSTINFO * lpMsg)
 {
-	SDHP_POSTINFO pResult = {0};
-	memcpy(&pResult,(LPBYTE)lpMsg,sizeof(pResult));	
-
-	sManager->db.ExecQuery("INSERT INTO MuOnline.dbo.PostserverLogs (id, ServerCode, PlayerName, Message) VALUES ('', %d, %s, %s)", lpMsg->ServerCode, lpMsg->Name, lpMsg->Chat);
+	char name[sizeof(lpMsg->Name) + 1] = {}, chat[sizeof(lpMsg->Chat) + 1] = {};
+	memcpy(name, lpMsg->Name, sizeof(lpMsg->Name));
+	memcpy(chat, lpMsg->Chat, sizeof(lpMsg->Chat));
+	sManager->db.ExecQuery("INSERT INTO PostserverLogs (ServerCode, PlayerName, Message) VALUES (%d, '%s', '%s')", lpMsg->ServerCode, name, chat);
 	sManager->db.Fetch();
 	sManager->db.Close();
 }
@@ -69,7 +69,7 @@ void GetPost(cPostServer * sManager, int aIndex, SDHP_POSTINFO * lpMsg)
 	memcpy(Name, lpMsg->Name, sizeof(lpMsg->Name));
 	memcpy(Chat, lpMsg->Chat, sizeof(lpMsg->Chat));
 
-	sManager->db.ExecQuery("INSERT INTO MuOnline.dbo.PostserverLogs (ServerCode, PlayerName, Message) VALUES ('%d', '%s', '%s')", lpMsg->ServerCode, Name, Chat);
+	sManager->db.ExecQuery("INSERT INTO PostserverLogs (ServerCode, PlayerName, Message) VALUES ('%d', '%s', '%s')", lpMsg->ServerCode, Name, Chat);
 	sManager->db.Fetch();
 	sManager->db.Close();
 

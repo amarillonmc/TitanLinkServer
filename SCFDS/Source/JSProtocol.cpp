@@ -5,7 +5,8 @@
 #include "Network/WzUdp.h"
 #include "../stdafx.h"
 #include "Log.h"
-#include "MD5.h"
+#include <bcrypt.h>
+#pragma comment(lib, "bcrypt.lib")
 
 WzUdp g_ConnecServerUDP;
 int g_MuLoginUserDataCount = 0;
@@ -389,7 +390,7 @@ void UserClose(cJoinServer * sManager, char * AccountID)
 		strcpy(szAccountID, AccountID);
 
 	//sManager->db.ExecQuery("UPDATE MEMB_STAT SET ConnectStat = 0, DisConnectTM = getdate() WHERE memb___id = '%s'",szAccountID);
-	sManager->db.ExecQuery("EXEC WZ_DISCONNECT_MEMB '%s'", szAccountID);
+	sManager->db.ExecQuery("CALL WZ_DISCONNECT_MEMB('%s')", szAccountID);
 	sManager->db.Fetch();
 	sManager->db.Close();	
 
@@ -514,6 +515,42 @@ void JoinServerLogin(cJoinServer * sManager, int aIndex, SDHP_SERVERINFO * lpMsg
 }
 
 
+static bool DecodeHex(const char* text, BYTE* out, size_t length)
+{
+    if (strlen(text) != length * 2) return false;
+    for (size_t i = 0; i < length * 2; ++i) {
+        const char c = text[i];
+        int value;
+        if (c >= '0' && c <= '9') value = c - '0';
+        else if (c >= 'A' && c <= 'F') value = c - 'A' + 10;
+        else return false;
+        if (i % 2 == 0) out[i/2] = (BYTE)(value << 4);
+        else out[i/2] |= (BYTE)value;
+    }
+    return true;
+}
+
+static bool VerifyAccountPassword(CQuery& db, const char* password)
+{
+    char digestHex[65] = {}, saltHex[33] = {};
+    BYTE digest[32], salt[16], actual[32] = {};
+    const DWORD iterations = db.GetAsInteger("pwd_iterations");
+    db.GetAsString("digest_hex", digestHex);
+    db.GetAsString("salt_hex", saltHex);
+    if (!*password || iterations < 100000 || iterations > 2000000 ||
+        !DecodeHex(digestHex, digest, sizeof(digest)) || !DecodeHex(saltHex, salt, sizeof(salt))) return false;
+    BCRYPT_ALG_HANDLE algorithm = NULL;
+    if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, NULL, BCRYPT_ALG_HANDLE_HMAC_FLAG) < 0)
+        return false;
+    NTSTATUS result = BCryptDeriveKeyPBKDF2(algorithm, (PUCHAR)password, (ULONG)strlen(password),
+        salt, sizeof(salt), iterations, actual, sizeof(actual), 0);
+    BCryptCloseAlgorithmProvider(algorithm, 0);
+    unsigned difference = 0;
+    for (size_t i = 0; i < sizeof(actual); ++i) difference |= actual[i] ^ digest[i];
+    SecureZeroMemory(actual, sizeof(actual));
+    return result >= 0 && difference == 0;
+}
+
 void JGPAccountRequest(cJoinServer * sManager, int aIndex, SDHP_IDPASS * lpMsg)
 {
 #if(JS_USE_VIP == 1)
@@ -526,17 +563,17 @@ void JGPAccountRequest(cJoinServer * sManager, int aIndex, SDHP_IDPASS * lpMsg)
 	char	szAccountID[11]		= {0};
 	char	szIp[16]			= {0};
 	char	szPass[11]			= {0};
-	char	szTemp[100]			= {0};
+
 	char	JoominNumber[19]	= {0};
-	DWORD	dwAccKey			= {0};
+
 	// ----
 	int		Number				= lpMsg->Number;
 	int		DBNumber			= 0;
 	int		UserNumber			= 0;
 	int		BlocCode			= 0;
-	BYTE	Result				= 1;
+	BYTE	Result				= 0;
 	// ----
-	MD5 pMD5Hash;
+
 	// ----
 	BuxConvert(lpMsg->Id, 10);
 	BuxConvert(lpMsg->Pass, 10);
@@ -546,8 +583,7 @@ void JGPAccountRequest(cJoinServer * sManager, int aIndex, SDHP_IDPASS * lpMsg)
 	memcpy(szIp, lpMsg->IpAddress, 15);
 	// ----
 	if((SQLSyntexCheck(szAccountID) == TRUE)	&&
-	   (SQLSyntexCheck(szPass) == TRUE)			&&
-	   (SpaceSyntexCheck(szAccountID) == TRUE))
+		   (SpaceSyntexCheck(szAccountID) == TRUE))
 	{	
 		int con = MuLoginFindUser(szAccountID);
 		if(con != -1)
@@ -561,7 +597,11 @@ void JGPAccountRequest(cJoinServer * sManager, int aIndex, SDHP_IDPASS * lpMsg)
 		}else
 		{
 			//1
-			if(sManager->db.ExecQuery("SELECT * FROM MEMB_INFO WHERE memb___id='%s'", szAccountID) == TRUE)
+			if(sManager->db.ExecQuery("SELECT memb_guid, bloc_code, sno__numb, SCFVipDays, GoldChannelTime, "
+#if JS_USE_VIP == 1
+				"VipCode, "
+#endif
+				"HEX(memb__pwd) AS digest_hex, HEX(pwd_salt) AS salt_hex, pwd_iterations FROM MEMB_INFO WHERE memb___id='%s'", szAccountID) == TRUE)
 			{
 				if(sManager->db.Fetch() != SQL_NO_DATA)
 				{																							// ####
@@ -578,86 +618,8 @@ void JGPAccountRequest(cJoinServer * sManager, int aIndex, SDHP_IDPASS * lpMsg)
 					VipDays = sManager->db.GetAsInteger("SCFVipDays");
 					GoldChannelTime = sManager->db.GetAsInteger("GoldChannelTime");
 
-					if(sManager->g_UseMD5 == 1)
 					{
-						//C 1
-						sManager->db.Close();
-
-						BYTE btBinaryPass[16] = {0};
-						// ----
-						// # MD5 Login
-						// ----
-						wsprintf(szTemp, "SELECT memb__pwd from MEMB_INFO where memb___id='%s'", szAccountID);
-						//2
-						if(sManager->db.GetAsBinary(szTemp, btBinaryPass) > 0)
-						{
-							dwAccKey = MakeAccountKey(szAccountID);
-							// ----
-							if(pMD5Hash.MD5_CheckValue(szPass, (char*)btBinaryPass, dwAccKey) == true)
-							{
-								BOOL bErrorFlag = FALSE;
-								if (sManager->UseGoldChannel == 1)
-								{
-									if(sManager->eObj[aIndex].m_GoldChannel == true)
-									{
-										if(GoldChannelTime == 0)
-										{
-											Result = 10;
-											bErrorFlag = TRUE;
-										}else if(AllowGoldTime(GoldChannelTime) == false)
-										{
-											Result = 10;
-											bErrorFlag = TRUE;
-											GoldChannelZero = false;
-										}
-									}
-								}
-#if(JS_USE_VIP == 1)
-								if( Obj[aIndex].m_iVipCode > 0)
-								{
-									if(VipDays <= 0)
-									{
-										Result = 10;
-										bErrorFlag = TRUE;
-										sManager->vLogAdd(" User Isnt VIP - ID : %s", szAccountID);
-									}
-									else if(VipCode < Obj[aIndex].m_iVipCode)
-									{
-										Result = 10;
-										bErrorFlag = TRUE;
-										sManager->vLogAdd(" User vip access is too low - ID : %s", szAccountID);
-									}
-								}
-#endif
-								if(bErrorFlag == FALSE)
-									Result = 1;
-							}else
-							{
-								Result = 0;
-								// ----
-								sManager->vLogAdd(" Wrong Password - ID : %s", szAccountID);
-							}
-						}
-						else
-						{
-							Result = 0;
-							// ----
-							sManager->vLogAdd("Password field is blank - ID : %s", szAccountID);
-						}
-
-						//C 2
-						sManager->db.Close();
-					}
-					else
-					{
-						// ----
-						// # NORMAL Login
-						// ----
-						char szPassword[11] = {0};
-						// ----
-						sManager->db.GetAsString("memb__pwd", szPassword);
-						// ----
-						if(strcmp(szPass, szPassword) == 0)
+						if (VerifyAccountPassword(sManager->db, szPass))
 						{
 							BOOL bErrorFlag = FALSE;
 							if (sManager->UseGoldChannel == 1)
@@ -729,9 +691,9 @@ void JGPAccountRequest(cJoinServer * sManager, int aIndex, SDHP_IDPASS * lpMsg)
 
 								//3
 								if ( iServerIndex != -1 )
-									sManager->db.ExecQuery("EXEC WZ_CONNECT_MEMB '%s','%s','%s'",szAccountID, sManager->eObj[iServerIndex].m_szServerName, szIp);
+									sManager->db.ExecQuery("CALL WZ_CONNECT_MEMB('%s','%s','%s')", szAccountID, sManager->eObj[iServerIndex].m_szServerName, szIp);
 								else
-									sManager->db.ExecQuery("EXEC WZ_CONNECT_MEMB '%s','%s','%s'", szAccountID, "", szIp);
+									sManager->db.ExecQuery("CALL WZ_CONNECT_MEMB('%s','%s','%s')", szAccountID, "", szIp);
 
 								sManager->db.Fetch();
 								//C 3
@@ -742,6 +704,7 @@ void JGPAccountRequest(cJoinServer * sManager, int aIndex, SDHP_IDPASS * lpMsg)
 				}																							// ####
 				else
 				{
+					sManager->db.Close();
 					Result = 0x02;
 					// ----
 					sManager->vLogAdd(" Account doesn't exist - ID : %s", szAccountID);
@@ -773,12 +736,8 @@ void JGPAccountRequest(cJoinServer * sManager, int aIndex, SDHP_IDPASS * lpMsg)
 	msg.DBNumber = DBNumber;
 	msg.Number = Number;
 
-	if(strlen(JoominNumber) <= sizeof(msg.JoominNumber))
-		strcpy(msg.JoominNumber,JoominNumber);
-	else
-		strncpy(msg.JoominNumber,JoominNumber,sizeof(msg.JoominNumber));
-
-	strcpy(msg.Id,szAccountID);
+	memcpy(msg.JoominNumber, JoominNumber, sizeof(msg.JoominNumber));
+	memcpy(msg.Id, szAccountID, sizeof(msg.Id));
 	sManager->DataSend(aIndex, (LPBYTE)&msg, msg.h.size);
 }
 
@@ -799,7 +758,7 @@ void GJPAccountFail(cJoinServer * sManager, int aIndex, SDHP_JOINFAIL * aRecv)
 
 	//sManager->db.ExecQuery("UPDATE MEMB_STAT SET ConnectStat = 0, DisConnectTM = getdate() WHERE memb___id = '%s'",szAccountID);
 	
-	sManager->db.ExecQuery("EXEC WZ_DISCONNECT_MEMB '%s'", szAccountID);
+	sManager->db.ExecQuery("CALL WZ_DISCONNECT_MEMB('%s')", szAccountID);
 	sManager->db.Fetch();
 	sManager->db.Close();	
 

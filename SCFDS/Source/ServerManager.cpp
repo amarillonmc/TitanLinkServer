@@ -43,19 +43,11 @@ void cDataServer::Initialize(char * sName)
 	if(this->m_ServerPort != -1)
 	{
 		int m_MaxConnections = GetPrivateProfileInt(sName, "MaxConnections", 10, sFileName);	
-		GetPrivateProfileString(sName,"ServerODBC","MuOnline",this->m_ODBC,sizeof(this->m_ODBC),sFileName);
-		GetPrivateProfileString(sName,"Name","MuOnline",this->m_DBName,sizeof(this->m_DBName),sFileName);
-		GetPrivateProfileString(sName,"NameMe","MuOnline",this->m_DBName2,sizeof(this->m_DBName2),sFileName);
-		GetPrivateProfileString(sName,"NameRS","MuOnline",this->m_DBName3,sizeof(this->m_DBName3),sFileName);
-		GetPrivateProfileString(sName,"NameES","MuOnline",this->m_DBName4,sizeof(this->m_DBName4),sFileName);
 		GetPrivateProfileString(sName,"ResetColumn","Resets",this->m_DBResets,sizeof(this->m_DBResets),sFileName);
-		GetPrivateProfileString(sName,"Login","sa",this->m_DBLogin,sizeof(this->m_DBLogin),sFileName);
-		GetPrivateProfileString(sName,"Password","654321",this->m_DBPassword,sizeof(this->m_DBPassword),sFileName);
 
 		/* Database */
 		this->vLogAdd("Initializing database connection");
-		this->InitDB();	
-		this->vLogAdd("Connected to %s@%s database", this->m_DBName, this->m_ODBC);
+		if (!this->InitDB()) return;
 		this->vLogAdd("Initialized database connection");
 
 		
@@ -144,9 +136,9 @@ void cDataServer::OnDisconnect(int aIndex)
 }
 
 
-void cDataServer::InitDB()
+BOOL cDataServer::InitDB()
 {
-	if ( this->db.Connect(this->m_ODBC, this->m_DBLogin, this->m_DBPassword) == TRUE )
+	if ( this->db.Connect() == TRUE )
 	{
 		this->vLogAddC(4, "[DB] Connection Successfull!");
 	}
@@ -154,7 +146,9 @@ void cDataServer::InitDB()
 	{
 		this->vLogAddC(2, "[DB] Error On Connection!");
 		PostQuitMessage(0);
+		return FALSE;
 	}
+	return TRUE;
 }
 
 /*
@@ -167,9 +161,9 @@ cPostServer::cPostServer()
 	this->ServerCount = 0;
 }
 
-void cPostServer::InitDB()
+BOOL cPostServer::InitDB()
 {
-	if ( this->db.Connect(this->m_ODBC, this->m_DBLogin, this->m_DBPassword) == TRUE )
+	if ( this->db.Connect() == TRUE )
 	{
 		this->vLogAddC(4, "[DB] Connection Successfull!");
 	}
@@ -177,7 +171,9 @@ void cPostServer::InitDB()
 	{
 		this->vLogAddC(2, "[DB] Error On Connection!");
 		PostQuitMessage(0);
+		return FALSE;
 	}
+	return TRUE;
 }
 
 void cPostServer::Initialize(char * sName)
@@ -196,11 +192,7 @@ void cPostServer::Initialize(char * sName)
 	{
 		int m_MaxConnections = GetPrivateProfileInt(sName, "MaxConnections", 10, sFileName);	
 		GetPrivateProfileString(sName,"AdminName","Admin",this->Admin_Name,sizeof(this->Admin_Name),sFileName);
-		GetPrivateProfileString(sName,"ServerODBC","MuOnline",this->m_ODBC,sizeof(this->m_ODBC),sFileName);
-		GetPrivateProfileString(sName,"Name","MuOnline",this->m_DBName,sizeof(this->m_DBName),sFileName);
-		GetPrivateProfileString(sName,"Login","sa",this->m_DBLogin,sizeof(this->m_DBLogin),sFileName);
-		GetPrivateProfileString(sName,"Password","654321",this->m_DBPassword,sizeof(this->m_DBPassword),sFileName);
-		this->InitDB();
+		if (!this->InitDB()) return;
 		this->vLogAdd("Initializing IOCP system connection");
 		this->Init(this->m_ServerPort, m_MaxConnections);
 		this->vLogAdd("Initialized IOCP system connection");
@@ -298,15 +290,10 @@ void cWzExDBServer::Initialize(char * sName)
 	if(this->m_ServerPort != -1)
 	{
 		int m_MaxConnections = GetPrivateProfileInt(sName, "MaxConnections", 10, sFileName);	
-		GetPrivateProfileString(sName,"ServerODBC","MuOnline",this->m_ODBC,sizeof(this->m_ODBC),sFileName);
-		GetPrivateProfileString(sName,"Name","MuOnline",this->m_DBName,sizeof(this->m_DBName),sFileName);
-		GetPrivateProfileString(sName,"Login","sa",this->m_DBLogin,sizeof(this->m_DBLogin),sFileName);
-		GetPrivateProfileString(sName,"Password","654321",this->m_DBPassword,sizeof(this->m_DBPassword),sFileName);
 
 		/* Database */
 		this->vLogAdd("Initializing database connection");
-		this->InitDB();	
-		this->vLogAdd("Connected to %s@%s database", this->m_DBName, this->m_ODBC);
+		if (!this->InitDB()) return;
 		this->vLogAdd("Initialized database connection");
 
 		
@@ -386,9 +373,9 @@ void cWzExDBServer::OnDisconnect(int aIndex)
 }
 
 
-void cWzExDBServer::InitDB()
+BOOL cWzExDBServer::InitDB()
 {
-	if ( this->db.Connect(this->m_ODBC, this->m_DBLogin, this->m_DBPassword) == TRUE )
+	if ( this->db.Connect() == TRUE )
 	{
 		this->vLogAddC(4, "[DB] Connection Successfull!");
 	}
@@ -396,7 +383,9 @@ void cWzExDBServer::InitDB()
 	{
 		this->vLogAddC(2, "[DB] Error On Connection!");
 		PostQuitMessage(0);
+		return FALSE;
 	}
+	return TRUE;
 }
 
 /*
@@ -422,14 +411,9 @@ void cJoinServer::Initialize(char * sName)
 	if(this->m_ServerPort != -1)
 	{
 		int m_MaxConnections = MAX_LOGIN_SERVER;	
-		GetPrivateProfileString(sName,"ServerODBC","MuOnlineJoinDB",this->m_ODBC,sizeof(this->m_ODBC),sFileName);
-		GetPrivateProfileString(sName,"Name","Me_MuOnline",this->m_DBName,sizeof(this->m_DBName),sFileName);
-		GetPrivateProfileString(sName,"Login","sa",this->m_DBLogin,sizeof(this->m_DBLogin),sFileName);
-		GetPrivateProfileString(sName,"Password","654321",this->m_DBPassword,sizeof(this->m_DBPassword),sFileName);
 		GetPrivateProfileString(sName,"CSIP","127.0.0.1",this->m_CSIP,sizeof(this->m_CSIP),sFileName);
 		this->UDPPort				= GetPrivateProfileInt(sName, "CSUDPPort",55557,sFileName ) ;
 		this->UseGoldChannel		= GetPrivateProfileInt(sName, "UseGoldChannelSystem",0,sFileName ) ;
-		this->g_UseMD5				= GetPrivateProfileInt(sName, "UseMD5",1,sFileName ) ;
 		this->UseSpecialDisconnect	= GetPrivateProfileInt(sName, "UseSpecialDisconnect",0,sFileName ) ;
 		this->DisconnectInDB		= GetPrivateProfileInt(sName, "OnStartDisconnectAllInDB",0,sFileName ) ;
 		this->SpecialMove			= GetPrivateProfileInt(sName, "UseSpecialMove",0,sFileName ) ;
@@ -437,8 +421,7 @@ void cJoinServer::Initialize(char * sName)
 
 		/* Database */
 		this->vLogAdd("Initializing database connection");
-		this->InitDB();	
-		this->vLogAdd("Connected to %s@%s database", this->m_DBName, this->m_ODBC);
+		if (!this->InitDB()) return;
 		this->vLogAdd("Initialized database connection");
 
 		
@@ -469,7 +452,7 @@ void cJoinServer::Initialize(char * sName)
 		
 		if(this->DisconnectInDB == 1)
 		{
-			this->db.ExecQuery("UPDATE MEMB_STAT SET ConnectStat = 0, DisConnectTM = getdate() WHERE ConnectStat = 1");
+			this->db.ExecQuery("UPDATE MEMB_STAT SET ConnectStat = 0, DisConnectTM = NOW() WHERE ConnectStat = 1");
 			this->db.Fetch();
 			this->db.Close();
 		}
@@ -567,9 +550,9 @@ void cJoinServer::OnDisconnect(int aIndex)
 }
 
 
-void cJoinServer::InitDB()
+BOOL cJoinServer::InitDB()
 {
-	if ( this->db.Connect(this->m_ODBC, this->m_DBLogin, this->m_DBPassword) == TRUE )
+	if ( this->db.Connect() == TRUE )
 	{
 		this->vLogAddC(4, "[DB] Connection Successfull!");
 	}
@@ -577,7 +560,9 @@ void cJoinServer::InitDB()
 	{
 		this->vLogAddC(2, "[DB] Error On Connection!");
 		PostQuitMessage(0);
+		return FALSE;
 	}
+	return TRUE;
 }
 
 void cJoinServer::Statics()
@@ -614,17 +599,10 @@ void cExtraServer::Initialize(char * sName)
 	if(this->m_ServerPort != -1)
 	{
 		int m_MaxConnections = GetPrivateProfileInt(sName, "MaxConnections", 10, sFileName);	
-		GetPrivateProfileString(sName,"ServerODBC","MuOnline",this->m_ODBC,sizeof(this->m_ODBC),sFileName);
-		GetPrivateProfileString(sName,"Name","MuOnline",this->m_DBName,sizeof(this->m_DBName),sFileName);
-		GetPrivateProfileString(sName,"NameMe","MuOnline",this->m_DBName2,sizeof(this->m_DBName2),sFileName);
-		GetPrivateProfileString(sName,"NameRS","Ranking",this->m_DBName3,sizeof(this->m_DBName3),sFileName);
-		GetPrivateProfileString(sName,"Login","sa",this->m_DBLogin,sizeof(this->m_DBLogin),sFileName);
-		GetPrivateProfileString(sName,"Password","654321",this->m_DBPassword,sizeof(this->m_DBPassword),sFileName);
 
 		/* Database */
 		this->vLogAdd("Initializing database connection");
-		this->InitDB();	
-		this->vLogAdd("Connected to %s@%s database", this->m_DBName, this->m_ODBC);
+		if (!this->InitDB()) return;
 		this->vLogAdd("Initialized database connection");
 
 		
@@ -693,9 +671,9 @@ void cExtraServer::OnDisconnect(int aIndex)
 }
 
 
-void cExtraServer::InitDB()
+BOOL cExtraServer::InitDB()
 {
-	if ( this->db.Connect(this->m_ODBC, this->m_DBLogin, this->m_DBPassword) == TRUE )
+	if ( this->db.Connect() == TRUE )
 	{
 		this->vLogAddC(4, "[DB] Connection Successfull!");
 	}
@@ -703,5 +681,7 @@ void cExtraServer::InitDB()
 	{
 		this->vLogAddC(2, "[DB] Error On Connection!");
 		PostQuitMessage(0);
+		return FALSE;
 	}
+	return TRUE;
 }

@@ -593,7 +593,7 @@ void FriendClose(cWzExDBServer * sManager, int aIndex, LPBYTE lpMsg)
 BOOL UserGuidDBCreate(cWzExDBServer * sManager, char *szName)
 {
 	//Open Call 1
-	BOOL res = sManager->db.ExecQuery("WZ_UserGuidCreate '%s'", szName);
+	BOOL res = sManager->db.ExecQuery("CALL WZ_UserGuidCreate('%s')", szName);
 	sManager->db.Fetch();
 	sManager->db.Close();	//Close Call 1
 
@@ -869,7 +869,7 @@ int AddDBWaitFriend(cWzExDBServer * sManager, char *szMaster, char *szFriend)
 	int res = 1;
 
 	//Open Call 1
-	if(sManager->db.ExecQuery("EXEC WZ_WaitFriendAdd '%s', '%s'", szMaster, szFriend))
+	if(sManager->db.ExecQuery("CALL WZ_WaitFriendAdd('%s', '%s')", szMaster, szFriend))
 	{
 		if(sManager->db.Fetch() != SQL_NO_DATA)
 		{
@@ -1016,7 +1016,7 @@ int DelDBWaitFriend(cWzExDBServer * sManager, char *szMaster, char *szFriend)
 	int res = 1;
 
 	//Open Call 1
-	if(sManager->db.ExecQuery("EXEC WZ_WaitFriendDel '%s', '%s'", szMaster, szFriend))
+	if(sManager->db.ExecQuery("CALL WZ_WaitFriendDel('%s', '%s')", szMaster, szFriend))
 	{
 		if(sManager->db.Fetch() != SQL_NO_DATA)
 		{
@@ -1043,7 +1043,7 @@ BOOL AddDBFriend(cWzExDBServer * sManager, char *szMaster, char *szFriend)
 	int res = -1;
 
 	//Open Call 1
-	if(sManager->db.ExecQuery("EXEC WZ_FriendAdd '%s', '%s'", szMaster, szFriend))
+	if(sManager->db.ExecQuery("CALL WZ_FriendAdd('%s', '%s')", szMaster, szFriend))
 	{
 		if(sManager->db.Fetch() != SQL_NO_DATA)
 		{
@@ -1073,7 +1073,7 @@ BOOL DelDBFriend(cWzExDBServer * sManager, char *szMaster, char *szFriend)
 	int res = -1;
 
 	//Open Call 1
-	if(sManager->db.ExecQuery("EXEC WZ_FriendDel '%s', '%s'", szMaster, szFriend))
+	if(sManager->db.ExecQuery("CALL WZ_FriendDel('%s', '%s')", szMaster, szFriend))
 	{
 		if(sManager->db.Fetch() != SQL_NO_DATA)
 		{
@@ -1347,8 +1347,7 @@ int DBWriteMail(cWzExDBServer * sManager, LPMEMO_SEND_HEADER lpMemoSendHdr, LPBY
 	strncpy(szRecvName, lpMemoSendHdr->ToName, 10);
 
 	//Open Call 1
-	if(sManager->db.ExecQuery("EXEC WZ_WriteMail '%s', '%s', '%s', %d, %d", 
-		szSendName, szRecvName, NULL, lpMemoSendHdr->Dir,  lpMemoSendHdr->Action))
+	if(sManager->db.ExecQuery("CALL WZ_WriteMail('%s', '%s', '', %d, %d)", szSendName, szRecvName, lpMemoSendHdr->Dir, lpMemoSendHdr->Action))
 	{
 		if(sManager->db.Fetch() != SQL_NO_DATA)
 		{
@@ -1384,19 +1383,19 @@ int DBWriteMail(cWzExDBServer * sManager, LPMEMO_SEND_HEADER lpMemoSendHdr, LPBY
 
 			//Open Call 2
 			ZeroMemory(szMsg, 1500);
-			wsprintf(szMsg, "UPDATE T_FriendMail SET Photo=? where MemoIndex=%d AND GUID=%d", memo_index, guid);
+			CQuery::FormatSql(szMsg, sizeof(szMsg), "UPDATE T_FriendMail SET Photo=? where MemoIndex=%d AND GUID=%d", memo_index, guid);
 			sManager->db.SetAsBinary(szMsg, Photo, btPhotoSize);
 			sManager->db.Close();	//Close Call 2
 
 			//Open Call 3
 			ZeroMemory(szMsg, 1500);
-			wsprintf(szMsg, "UPDATE T_FriendMail SET Subject=? where MemoIndex=%d AND GUID=%d", memo_index, guid);
+			CQuery::FormatSql(szMsg, sizeof(szMsg), "UPDATE T_FriendMail SET Subject=? where MemoIndex=%d AND GUID=%d", memo_index, guid);
 			sManager->db.SetAsBinary(szMsg, (LPBYTE)lpMemoSendHdr->Subject, 32);
 			sManager->db.Close();	//Close Call 3
 
 			//Open Call 4
 			ZeroMemory(szMsg, 1500);
-			wsprintf(szMsg, "UPDATE T_FriendMail SET Memo=? where MemoIndex=%d AND GUID=%d", memo_index, guid);
+			CQuery::FormatSql(szMsg, sizeof(szMsg), "UPDATE T_FriendMail SET Memo=? where MemoIndex=%d AND GUID=%d", memo_index, guid);
 			sManager->db.SetAsBinary(szMsg, (LPBYTE)sMemo, memo_size);
 			sManager->db.Close();	//Close Call 4
 
@@ -1526,8 +1525,8 @@ BOOL DBReadMail(cWzExDBServer * sManager, int iMemoId, int iGuid, MEMO_READ & lp
 		//ZeroMemory(szMsg, 1500);
 
 		//Open Call 2
-		wsprintf(szMsg, "SELECT Photo FROM T_FriendMail where MemoIndex='%d' AND GUID=%d", iMemoId, iGuid);
-		lpPhotoSize = sManager->db.GetAsBinary(szMsg, lpPhoto);
+		CQuery::FormatSql(szMsg, sizeof(szMsg), "SELECT Photo FROM T_FriendMail where MemoIndex='%d' AND GUID=%d", iMemoId, iGuid);
+		lpPhotoSize = sManager->db.GetAsBinary(szMsg, lpPhoto, 18);
 		sManager->db.Close();	//Close Call 2
 
 		if(lpPhotoSize >= 18)
@@ -1537,8 +1536,8 @@ BOOL DBReadMail(cWzExDBServer * sManager, int iMemoId, int iGuid, MEMO_READ & lp
 
 		//Open Call 3
 		//ZeroMemory(szMsg, 1500);
-		wsprintf(szMsg, "SELECT Memo FROM T_FriendMail where MemoIndex='%d' AND GUID=%d", iMemoId, iGuid);
-		lpdwMemoSize = sManager->db.GetAsBinary(szMsg, (LPBYTE)lpMemoRead.Memo);
+		CQuery::FormatSql(szMsg, sizeof(szMsg), "SELECT Memo FROM T_FriendMail where MemoIndex='%d' AND GUID=%d", iMemoId, iGuid);
+		lpdwMemoSize = sManager->db.GetAsBinary(szMsg, (LPBYTE)lpMemoRead.Memo, sizeof(lpMemoRead.Memo));
 		sManager->db.Close();	//Close Call 3
 
 		if(lpdwMemoSize < 0)
@@ -1631,7 +1630,7 @@ BOOL DBDelMail(cWzExDBServer * sManager, char *szName, int iMemoId)
 	int res = FALSE;
 
 	//Open Call 1
-	if(sManager->db.ExecQuery("EXEC WZ_DelMail '%s', %d", szName, iMemoId))
+	if(sManager->db.ExecQuery("CALL WZ_DelMail('%s', %d)", szName, iMemoId))
 	{
 		if(sManager->db.Fetch() != SQL_NO_DATA)
 		{

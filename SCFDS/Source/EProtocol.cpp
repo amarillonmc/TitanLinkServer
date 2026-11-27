@@ -60,7 +60,7 @@ void EGAnsEventChipInfo(cDataServer * sManager, int aIndex,PMSG_REQ_VIEW_EC_MN *
 	memcpy(pMsg.szUID,lpMsg->szUID,sizeof(pMsg.szUID));
 	pMsg.szUID[10] = 0;
 
-	if(sManager->db.ExecQuery("SELECT EventChips, Check_Code, MuttoNumber FROM %s.dbo.T_MU2003_EVENT WHERE AccountID='%s'",sManager->m_DBName4,lpMsg->szUID) == FALSE)
+	if(sManager->db.ExecQuery("SELECT EventChips, Check_Code, MuttoNumber FROM T_MU2003_EVENT WHERE AccountID='%s'", lpMsg->szUID) == FALSE)
 	{
 		pMsg.bSUCCESS = FALSE;
 	}
@@ -83,7 +83,7 @@ void EGAnsEventChipInfo(cDataServer * sManager, int aIndex,PMSG_REQ_VIEW_EC_MN *
 		else
 		{
 			sManager->db.Close();
-			if(sManager->db.ExecQuery("INSERT INTO %s.dbo.T_MU2003_EVENT (AccountID) VALUES ('%s')",sManager->m_DBName4,pMsg.szUID) == FALSE)
+			if(sManager->db.ExecQuery("INSERT INTO T_MU2003_EVENT (AccountID) VALUES ('%s')", pMsg.szUID) == FALSE)
 			{
 				pMsg.bSUCCESS = FALSE;
 			}
@@ -113,12 +113,12 @@ void EGAnsRegEventChipInfo(cDataServer * sManager, int aIndex,PMSG_REQ_REGISTER_
 	pMsg.szUID[10] = 0x00;
 	pMsg.bSUCCESS = FALSE;
 
-	if(sManager->db.ExecQuery("UPDATE %s.dbo.T_MU2003_EVENT SET EventChips = EventChips + 1 WHERE AccountID = '%s'",sManager->m_DBName4,lpMsg->szUID))
+	if(sManager->db.ExecQuery("UPDATE T_MU2003_EVENT SET EventChips = EventChips + 1 WHERE AccountID = '%s'", lpMsg->szUID))
 	{
 		sManager->db.Fetch();
 		sManager->db.Close();
 
-		if(sManager->db.ExecQuery("SELECT EventChips FROM %s.dbo.T_MU2003_EVENT WHERE AccountID='%s'",sManager->m_DBName4,lpMsg->szUID))
+		if(sManager->db.ExecQuery("SELECT EventChips FROM T_MU2003_EVENT WHERE AccountID='%s'", lpMsg->szUID))
 		{
 			if(sManager->db.Fetch() != SQL_NO_DATA)
 			{
@@ -147,7 +147,7 @@ void EGAnsResetEventChip(cDataServer * sManager, int aIndex,PMSG_REQ_RESET_EVENT
 	strcpy(pMsg.szUID,lpMsg->szUID);
 	pMsg.szUID[10] = 0;
 
-	if(sManager->db.ExecQuery("UPDATE %s.dbo.T_MU2003_EVENT SET Check_Code = 2 WHERE AccountID = '%s'",sManager->m_DBName4,lpMsg->szUID))
+	if(sManager->db.ExecQuery("UPDATE T_MU2003_EVENT SET Check_Code = 2 WHERE AccountID = '%s'", lpMsg->szUID))
 	{
 		sManager->db.Fetch();
 		pMsg.bSUCCESS = TRUE;
@@ -172,7 +172,7 @@ void EGAnsEventStoneInfo(cDataServer * sManager, int aIndex,PMSG_REQ_VIEW_EC_MN 
 	strcpy(pMsg.szUID,lpMsg->szUID);
 	pMsg.szUID[10] = 0x00;
 
-	if(sManager->db.ExecQuery("SELECT StoneCount, Check_Code FROM %s.dbo.T_BLOOD_CASTLE WHERE AccountID='%s'",sManager->m_DBName4,lpMsg->szUID) == FALSE)
+	if(sManager->db.ExecQuery("SELECT StoneCount, Check_Code FROM T_BLOOD_CASTLE WHERE AccountID='%s'", lpMsg->szUID) == FALSE)
 	{
 		sManager->db.Fetch();
 		pMsg.bSUCCESS = FALSE;
@@ -195,7 +195,7 @@ void EGAnsEventStoneInfo(cDataServer * sManager, int aIndex,PMSG_REQ_VIEW_EC_MN 
 		{
 			sManager->db.Close();
 
-			if(sManager->db.ExecQuery("INSERT INTO %s.dbo.T_BLOOD_CASTLE (AccountID) VALUES ('%s')",sManager->m_DBName4,lpMsg->szUID))
+			if(sManager->db.ExecQuery("INSERT INTO T_BLOOD_CASTLE (AccountID) VALUES ('%s')", lpMsg->szUID))
 			{
 				sManager->db.Fetch();
 				pMsg.bSUCCESS = TRUE;
@@ -219,11 +219,11 @@ void EGAnsRegEventStoneInfo(cDataServer * sManager, int aIndex,PMSG_REQ_REGISTER
 	strcpy(pMsg.szUID,lpMsg->szUID);
 	pMsg.szUID[10] = 0x00;
 
-	if(sManager->db.ExecQuery("UPDATE %s.dbo.T_BLOOD_CASTLE SET StoneCount = StoneCount + 1 WHERE AccountID = '%s'",sManager->m_DBName4,lpMsg->szUID))
+	if(sManager->db.ExecQuery("UPDATE T_BLOOD_CASTLE SET StoneCount = StoneCount + 1 WHERE AccountID = '%s'", lpMsg->szUID))
 	{
 		sManager->db.Fetch();
 		sManager->db.Close();
-		if(sManager->db.ExecQuery("SELECT StoneCount FROM %s.dbo.T_BLOOD_CASTLE WHERE AccountID='%s'",sManager->m_DBName4,lpMsg->szUID))
+		if(sManager->db.ExecQuery("SELECT StoneCount FROM T_BLOOD_CASTLE WHERE AccountID='%s'", lpMsg->szUID))
 		{
 			if(sManager->db.Fetch() != SQL_NO_DATA)
 			{
@@ -261,7 +261,7 @@ void EGAnsDeleteStones(cDataServer * sManager, int aIndex,PMSG_REQ_DELETE_STONES
 
 	pMsg.bSUCCESS = FALSE;
 
-	if(sManager->db.ExecQuery("SELECT StoneCount FROM %s.dbo.T_BLOOD_CASTLE WHERE AccountID='%s'",sManager->m_DBName4,lpMsg->szUID) == FALSE || sManager->db.Fetch() == SQL_NO_DATA)
+	if(sManager->db.ExecQuery("SELECT StoneCount FROM T_BLOOD_CASTLE WHERE AccountID='%s'", lpMsg->szUID) == FALSE || sManager->db.Fetch() == SQL_NO_DATA)
 	{
 		sManager->db.Fetch();
 		pMsg.bSUCCESS = FALSE;
@@ -274,7 +274,7 @@ void EGAnsDeleteStones(cDataServer * sManager, int aIndex,PMSG_REQ_DELETE_STONES
 
 		if(Stones != -1 && Stones >= lpMsg->iStoneCount)
 		{
-			if(sManager->db.ExecQuery("UPDATE %s.dbo.T_BLOOD_CASTLE SET StoneCount = StoneCount - %d WHERE AccountID='%s'",sManager->m_DBName4,lpMsg->szUID) == FALSE)
+			if(sManager->db.ExecQuery("UPDATE T_BLOOD_CASTLE SET StoneCount = StoneCount - %d WHERE AccountID='%s'", lpMsg->iStoneCount, lpMsg->szUID) == FALSE)
 			{
 		
 			}
@@ -300,9 +300,8 @@ void EGAns2AnivRegSerial(cDataServer * sManager, int aIndex,PMSG_REQ_2ANIV_SERIA
 	pMsg.iINDEX = lpMsg->iINDEX;
 	strcpy(pMsg.szUID,lpMsg->szUID);
 
-	if(sManager->db.ExecQuery("EXEC %s.dbo.SP_REG_SERIAL '%s', '%d', '%s', '%s', '%s'",sManager->m_DBName4,lpMsg->szUID,lpMsg->iMEMB_GUID,lpMsg->SERIAL1,lpMsg->SERIAL2,lpMsg->SERIAL3) && sManager->db.Fetch() != SQL_NO_DATA)
+	if(sManager->db.ExecQuery("CALL SP_REG_SERIAL('%s', '%d', '%s', '%s', '%s')", lpMsg->szUID, lpMsg->iMEMB_GUID, lpMsg->SERIAL1, lpMsg->SERIAL2, lpMsg->SERIAL3) && sManager->db.Fetch() != SQL_NO_DATA)
 	{
-		sManager->db.Fetch();
 		pMsg.btIsRegistered = (BYTE)sManager->db.GetAsInteger("RegResult");
 		pMsg.iGiftNumber = sManager->db.GetAsInteger("F_Register_Section");
 
@@ -330,7 +329,7 @@ void EGAnsResetStoneInfo(cDataServer * sManager, int aIndex,PMSG_REQ_RESET_EVENT
 	strcpy(pMsg.szUID,lpMsg->szUID);
 	pMsg.szUID[10] = 0;
 
-	if(sManager->db.ExecQuery("UPDATE %s.dbo.T_BLOOD_CASTLE SET Check_Code = 2 WHERE AccountID = '%s'",sManager->m_DBName4,lpMsg->szUID) == FALSE)
+	if(sManager->db.ExecQuery("UPDATE T_BLOOD_CASTLE SET Check_Code = 2 WHERE AccountID = '%s'", lpMsg->szUID) == FALSE)
 	{
 		pMsg.bSUCCESS = FALSE;
 	}
@@ -352,17 +351,12 @@ void EGAnsRegRingGift(cDataServer * sManager, int aIndex,PMSG_REQ_REG_RINGGIFT *
 
 	pMsg.iINDEX = lpMsg->iINDEX;
 	strcpy(pMsg.szUID,lpMsg->szUID);
-	pMsg.szUID[10] = 0x10;
+	pMsg.szUID[10] = 0;
 
 	pMsg.btIsRegistered = 0;
 
-	if(sManager->db.ExecQuery("EXEC %s.dbo.SP_REG_RINGGIFT '%s', '%d'",sManager->m_DBName4,lpMsg->szUID,lpMsg->btGiftKind) == FALSE || sManager->db.Fetch() == SQL_NO_DATA)
+	if(sManager->db.ExecQuery("CALL SP_REG_RINGGIFT('%s', '%d')", lpMsg->szUID, lpMsg->btGiftKind) && sManager->db.Fetch() != SQL_NO_DATA)
 	{
-
-	}
-	else
-	{
-		sManager->db.Fetch();
 		pMsg.btIsRegistered = (BYTE)sManager->db.GetAsInteger("RegResult");
 		pMsg.btGiftKind = (BYTE)sManager->db.GetAsInteger("GiftKind");
 		pMsg.btGiftSection = lpMsg->btGiftKind;
@@ -392,13 +386,8 @@ void EGAnsRegCCOfflineGift(cDataServer * sManager, int aIndex,PMSG_REQ_REG_CC_OF
 	
 	pMsg.iResultCode = 0;
 
-	if(sManager->db.ExecQuery("EXEC %s.dbo.SP_REG_CC_OFFLINE_GIFT '%s', '%s', %d",sManager->m_DBName4,lpMsg->szUID,lpMsg->szNAME,lpMsg->wServerCode) == FALSE || sManager->db.Fetch() == SQL_NO_DATA)
+	if(sManager->db.ExecQuery("CALL SP_REG_CC_OFFLINE_GIFT('%s', '%s', %d)", lpMsg->szUID, lpMsg->szNAME, lpMsg->wServerCode) && sManager->db.Fetch() != SQL_NO_DATA)
 	{
-
-	}
-	else
-	{
-		sManager->db.Fetch();
 		pMsg.iResultCode = sManager->db.GetAsInteger("ResultCode");
 		if(pMsg.iResultCode != -1)
 		{
@@ -425,13 +414,8 @@ void EGAnsRegDLOfflineGift(cDataServer * sManager, int aIndex,PMSG_REQ_REG_DL_OF
 	
 	pMsg.iResultCode = 0;
 
-	if(sManager->db.ExecQuery("EXEC %s.dbo.SP_REG_DL_OFFLINE_GIFT '%s', '%s', %d",sManager->m_DBName4,lpMsg->szUID,lpMsg->szNAME,lpMsg->wServerCode) == FALSE || sManager->db.Fetch() == SQL_NO_DATA)
+	if(sManager->db.ExecQuery("CALL SP_REG_DL_OFFLINE_GIFT('%s', '%s', %d)", lpMsg->szUID, lpMsg->szNAME, lpMsg->wServerCode) && sManager->db.Fetch() != SQL_NO_DATA)
 	{
-
-	}
-	else
-	{
-		sManager->db.Fetch();
 		pMsg.iResultCode = sManager->db.GetAsInteger("ResultCode");
 		if(pMsg.iResultCode != -1)
 		{
@@ -458,11 +442,7 @@ void EGAnsRegHTOfflineGift(cDataServer * sManager, int aIndex,PMSG_REQ_REG_HT_OF
 	
 	pMsg.iResultCode = 0;
 
-	if(sManager->db.ExecQuery("EXEC %s.dbo.SP_REG_HT_OFFLINE_GIFT '%s', '%s', %d",sManager->m_DBName4,lpMsg->szUID,lpMsg->szNAME,lpMsg->wServerCode) == FALSE || sManager->db.Fetch() == SQL_NO_DATA)
-	{
-
-	}
-	else
+	if(sManager->db.ExecQuery("CALL SP_REG_HT_OFFLINE_GIFT('%s', '%s', %d)", lpMsg->szUID, lpMsg->szNAME, lpMsg->wServerCode) && sManager->db.Fetch() != SQL_NO_DATA)
 	{
 		pMsg.iResultCode = sManager->db.GetAsInteger("ResultCode");
 		if(pMsg.iResultCode != -1)

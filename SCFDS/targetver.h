@@ -7,12 +7,12 @@
 
 // Modifique las siguientes definiciones si tiene que seleccionar como destino una plataforma antes que las especificadas a continuación.
 // Consulte la referencia MSDN para obtener la información más reciente sobre los valores correspondientes a las diferentes plataformas.
-#ifndef WINVER                          // Especifica que la plataforma mínima requerida es Windows Vista.
-#define WINVER 0x0600           // Cambiar al valor apropiado correspondiente a otras versiones de Windows.
+#ifndef WINVER                          // Especifica que la plataforma mínima requerida es Windows 7.
+#define WINVER 0x0601           // Cambiar al valor apropiado correspondiente a otras versiones de Windows.
 #endif
 
-#ifndef _WIN32_WINNT            // Especifica que la plataforma mínima requerida es Windows Vista.
-#define _WIN32_WINNT 0x0600     // Cambiar al valor apropiado correspondiente a otras versiones de Windows.
+#ifndef _WIN32_WINNT            // Especifica que la plataforma mínima requerida es Windows 7.
+#define _WIN32_WINNT 0x0601     // Cambiar al valor apropiado correspondiente a otras versiones de Windows.
 #endif
 
 #ifndef _WIN32_WINDOWS          // Especifica que la plataforma mínima requerida es Windows 98.
