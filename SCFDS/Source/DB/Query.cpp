@@ -40,7 +40,7 @@ std::string FormatStatement(const char* format, va_list args)
                 sql += digits[*value >> 4];
                 sql += digits[*value & 15];
             }
-            sql += "' AS CHAR)";
+            sql += "' AS CHAR CHARACTER SET gbk)";
             p += 3;
         } else if (*p == '%') {
             switch (*++p) {
@@ -97,7 +97,8 @@ BOOL CQuery::Connect()
     SecureZeroMemory(secret, sizeof(secret));
     std::string connection = "DRIVER=" + OdbcValue(Ini("Driver", "MySQL ODBC 8.0 ANSI Driver"))
         + ";SERVER=" + OdbcValue(Ini("Host", "127.0.0.1")) + ";PORT=" + OdbcValue(Ini("Port", "3306"))
-        + ";DATABASE=" + OdbcValue(database) + ";UID=" + OdbcValue(user) + ";PWD=" + OdbcValue(password) + ";";
+        + ";DATABASE=" + OdbcValue(database) + ";UID=" + OdbcValue(user) + ";PWD=" + OdbcValue(password)
+        + ";CHARSET=gbk;"; // SQL_C_CHAR results must fit the same CP936 fields as incoming game strings.
     if (!password.empty()) SecureZeroMemory(&password[0], password.size());
     if (!SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_DBC, m_env, &m_dbc))) return FALSE;
     SQLSetConnectAttr(m_dbc, SQL_ATTR_LOGIN_TIMEOUT, (SQLPOINTER)10, 0);
