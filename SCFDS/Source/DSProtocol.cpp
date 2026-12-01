@@ -2,6 +2,9 @@
 #include "config.h"
 #include "winutil.h"
 #include "DSProtocol.h"
+#include "GremoryCase.h"
+#include "GremoryWire.h"
+#include "MiningRewards.h"
 #include "../stdafx.h"
 #include "Log.h"
 #include "SCFExDBProtocol.h"
@@ -14,8 +17,20 @@
 
 void DSProtocolCore(cDataServer * sManager, int aIndex, BYTE Head, LPBYTE aRecv, int aLen)
 {
+	if (Head == 0x07 || Head == 0x11) {
+		const int baseSize=Head==0x11 ? sizeof(SDHP_DBCHAR_ITEMSAVE) :
+			(g_Config.IsS6E2 ? sizeof(SDHP_DBCHAR_INFOSAVES6E2) : sizeof(SDHP_DBCHAR_INFOSAVE));
+		if (aLen!=baseSize && !GremoryData::Tag(aRecv,aLen,baseSize)) return;
+	}
 	switch (Head)
 	{
+		case MiningWire::Head:
+			MiningData::Receive(sManager,aIndex,aRecv,aLen);
+			break;
+		case GremoryWire::Head:
+			GremoryData::Receive(sManager, aIndex, aRecv, aLen);
+			break;
+
 		case 0x90:
 			DataServerLogin(sManager, aIndex, (SDHP_SERVERINFO *)aRecv);
 			break;
@@ -34,18 +49,30 @@ void DSProtocolCore(cDataServer * sManager, int aIndex, BYTE Head, LPBYTE aRecv,
 
 		case 0x06:
 			{				
+				SDHP_DBCHARINFOREQUEST* request = (SDHP_DBCHARINFOREQUEST*)aRecv;
+				if (aLen == sizeof(*request)+sizeof(GremoryWire::Session) && aRecv[sizeof(*request)] == GremoryWire::LoginTag)
+                {
+                    GremoryData::Open(sManager,aIndex,request->Number,request->AccountID,request->Name,
+                        *(const GremoryWire::Session*)(aRecv+sizeof(*request)));
+                    GremoryData::Deliver(sManager,request->AccountID,request->Name);
+                }
+                else {
+                    GremoryData::LegacySelection(sManager,request->AccountID,request->Name);
+                    if (aLen==sizeof(*request)+1 && aRecv[aLen-1]==GremoryWire::LoginTag)
+                        GremoryData::Deliver(sManager,request->AccountID,request->Name);
+                }
 				if(g_Config.IsS6E2 == 0)
-					JGGetCharacterInfo(sManager, aIndex, (SDHP_DBCHARINFOREQUEST *)aRecv);
+					JGGetCharacterInfo(sManager, aIndex, request);
 				else
-					JGGetCharacterInfoS6E2(sManager, aIndex, (SDHP_DBCHARINFOREQUEST *)aRecv);
+					JGGetCharacterInfoS6E2(sManager, aIndex, request);
 			}break;
 
 		case 0x07:
 			{
 				if(g_Config.IsS6E2 == 0)
-					GJSetCharacterInfo(sManager, aIndex, (SDHP_DBCHAR_INFOSAVE *)aRecv);
+					GJSetCharacterInfo(sManager, aIndex, (SDHP_DBCHAR_INFOSAVE *)aRecv,GremoryData::Tag(aRecv,aLen,sizeof(SDHP_DBCHAR_INFOSAVE)));
 				else
-					GJSetCharacterInfoS6E2(sManager, aIndex, (SDHP_DBCHAR_INFOSAVES6E2 *)aRecv);
+					GJSetCharacterInfoS6E2(sManager, aIndex, (SDHP_DBCHAR_INFOSAVES6E2 *)aRecv,GremoryData::Tag(aRecv,aLen,sizeof(SDHP_DBCHAR_INFOSAVES6E2)));
 			}break;
 
 		case 0x08:
@@ -67,7 +94,7 @@ void DSProtocolCore(cDataServer * sManager, int aIndex, BYTE Head, LPBYTE aRecv,
 			break;
 
 		case 0x11:
-			GDUserItemSave(sManager, aIndex, (SDHP_DBCHAR_ITEMSAVE *)aRecv);
+			GDUserItemSave(sManager, aIndex, (SDHP_DBCHAR_ITEMSAVE *)aRecv,GremoryData::Tag(aRecv,aLen,sizeof(SDHP_DBCHAR_ITEMSAVE)));
 			break;
 
 		case 0x12:
@@ -317,7 +344,11 @@ void DSProtocolCore(cDataServer * sManager, int aIndex, BYTE Head, LPBYTE aRecv,
 			break;
 		//--
 		case SCFExDB_GSSend_SetAccountExtraInfo:
-			GJSetAccountExtraInfo(sManager, aIndex, (SDHP_GETACCOUNTEXTRAINFO_SAVE *)aRecv);
+			{
+                const int base=sizeof(SDHP_GETACCOUNTEXTRAINFO_SAVE);
+                const GremoryWire::SaveTag* tag=GremoryData::Tag(aRecv,aLen,base);
+                if (aLen==base || tag) GJSetAccountExtraInfo(sManager,aIndex,(SDHP_GETACCOUNTEXTRAINFO_SAVE*)aRecv,tag);
+            }
 			break;
 		//--
 		case SCFExDB_GSSend_SetPlayerSkillTreeS6E2:
@@ -913,7 +944,7 @@ void JGGetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOR
 }
 //---------------------------------------------------------------------------
 
-void GJSetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVE * aRecv)
+void GJSetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVE * aRecv,const GremoryWire::SaveTag* tag)
 {
 	//OutputDebugString("GJSetCharacterInfo\n");
 
@@ -935,14 +966,19 @@ void GJSetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVE
 		memcpy(dbQuest, aRecv->dbQuest, sizeof(aRecv->dbQuest));
 		// ----
 		if (!sManager->db.BeginTransaction()) return;
-		bool saved = sManager->db.ExecQuery("UPDATE `Character` SET HasSavedPosition=1, cLevel=%d,Class=%d,LevelUpPoint=%d, Experience=%d, Strength=%d, Dexterity=%d, Vitality=%d, Energy=%d, Money=%d, Life=%d, MaxLife=%d, Mana=%d, MaxMana=%d, MapNumber=%d, MapPosX=%d, MapPosY=%d, MapDir=%d, PkCount=%d, PkLevel=%d, PkTime=%d, DbVersion=%d, Leadership=%d, ChatLimitTime=%d, FruitPoint=%d WHERE Name = '%s'", aRecv->Level, aRecv->Class, aRecv->LevelUpPoint, aRecv->Exp, aRecv->Str, aRecv->Dex, aRecv->Vit, aRecv->Energy, aRecv->Money, aRecv->Life, aRecv->MaxLife, aRecv->Mana, aRecv->MaxMana, aRecv->MapNumber, aRecv->MapX, aRecv->MapY, aRecv->Dir, aRecv->PkCount, aRecv->PkLevel, aRecv->PkTime, aRecv->dbVersion, aRecv->Leadership, aRecv->ChatLitmitTime, aRecv->iFruitPoint, szName);
+        GremoryWire::OnlineReply ack={};
+        GremoryData::WriteResult write=GremoryData::Write(sManager,szName,dbInventory,sizeof(dbInventory),true,tag,ack);
+        if (write!=GremoryData::Written) {
+            const bool ignored=write==GremoryData::Ignored;
+            bool finished=sManager->db.EndTransaction(ignored)!=FALSE;
+            GremoryData::Ack(sManager,aIndex,ack,ignored && finished);
+            return;
+        }
+        bool saved = sManager->db.ExecQuery("UPDATE `Character` SET HasSavedPosition=1, cLevel=%d,Class=%d,LevelUpPoint=%d, Experience=%d, Strength=%d, Dexterity=%d, Vitality=%d, Energy=%d, Money=IF(%d,Money,%d), Life=%d, MaxLife=%d, Mana=%d, MaxMana=%d, MapNumber=%d, MapPosX=%d, MapPosY=%d, MapDir=%d, PkCount=%d, PkLevel=%d, PkTime=%d, DbVersion=%d, Leadership=%d, ChatLimitTime=%d, FruitPoint=%d WHERE Name = '%s'", aRecv->Level, aRecv->Class, aRecv->LevelUpPoint, aRecv->Exp, aRecv->Str, aRecv->Dex, aRecv->Vit, aRecv->Energy, (int)(tag && tag->name[0]), aRecv->Money, aRecv->Life, aRecv->MaxLife, aRecv->Mana, aRecv->MaxMana, aRecv->MapNumber, aRecv->MapX, aRecv->MapY, aRecv->Dir, aRecv->PkCount, aRecv->PkLevel, aRecv->PkTime, aRecv->dbVersion, aRecv->Leadership, aRecv->ChatLitmitTime, aRecv->iFruitPoint, szName);
 		sManager->db.Fetch();
 		sManager->db.Close();
 		// ----
-		CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE `Character` SET Inventory=? WHERE Name='%s'", szName);
-		if (saved) saved = sManager->db.SetAsBinary(szTemp, dbInventory, sizeof(dbInventory));
-		sManager->db.Fetch();
-		sManager->db.Close();
+
 		// ----
 		CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE `Character` SET MagicList=? WHERE Name='%s'", szName);
 		if (saved) saved = sManager->db.SetAsBinary(szTemp, dbMagicList, sizeof(dbMagicList));
@@ -954,7 +990,9 @@ void GJSetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVE
 		sManager->db.Fetch();
 		sManager->db.Close();
 		// ----
-		if (!sManager->db.EndTransaction(saved) || !saved) {
+		bool committed=sManager->db.EndTransaction(saved) && saved;
+		GremoryData::Ack(sManager,aIndex,ack,committed);
+		if (!committed) {
 			sManager->vLogAddC(2, "[MySQL] Character save failed for %s", szName);
 			return;
 		}
@@ -967,7 +1005,7 @@ void GJSetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVE
 	}
 }
 
-void GJSetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVES6E2 * aRecv)
+void GJSetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVES6E2 * aRecv,const GremoryWire::SaveTag* tag)
 {
 	//OutputDebugString("GJSetCharacterInfo\n");
 
@@ -989,14 +1027,19 @@ void GJSetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFO
 		memcpy(dbQuest, aRecv->dbQuest, sizeof(aRecv->dbQuest));
 		// ----
 		if (!sManager->db.BeginTransaction()) return;
-		bool saved = sManager->db.ExecQuery("UPDATE `Character` SET HasSavedPosition=1, cLevel=%d,Class=%d,LevelUpPoint=%d, Experience=%d, Strength=%d, Dexterity=%d, Vitality=%d, Energy=%d, Money=%d, Life=%d, MaxLife=%d, Mana=%d, MaxMana=%d, MapNumber=%d, MapPosX=%d, MapPosY=%d, MapDir=%d, PkCount=%d, PkLevel=%d, PkTime=%d, DbVersion=%d, Leadership=%d, ChatLimitTime=%d, FruitPoint=%d, SCFExtInventory=%d, SCFUpdatedPShop=1 WHERE Name = '%s'", aRecv->Level, aRecv->Class, aRecv->LevelUpPoint, aRecv->Exp, aRecv->Str, aRecv->Dex, aRecv->Vit, aRecv->Energy, aRecv->Money, aRecv->Life, aRecv->MaxLife, aRecv->Mana, aRecv->MaxMana, aRecv->MapNumber, aRecv->MapX, aRecv->MapY, aRecv->Dir, aRecv->PkCount, aRecv->PkLevel, aRecv->PkTime, aRecv->dbVersion, aRecv->Leadership, aRecv->ChatLitmitTime, aRecv->iFruitPoint, aRecv->ExInventory, szName);
+        GremoryWire::OnlineReply ack={};
+        GremoryData::WriteResult write=GremoryData::Write(sManager,szName,dbInventory,sizeof(dbInventory),true,tag,ack);
+        if (write!=GremoryData::Written) {
+            const bool ignored=write==GremoryData::Ignored;
+            bool finished=sManager->db.EndTransaction(ignored)!=FALSE;
+            GremoryData::Ack(sManager,aIndex,ack,ignored && finished);
+            return;
+        }
+        bool saved = sManager->db.ExecQuery("UPDATE `Character` SET HasSavedPosition=1, cLevel=%d,Class=%d,LevelUpPoint=%d, Experience=%d, Strength=%d, Dexterity=%d, Vitality=%d, Energy=%d, Money=IF(%d,Money,%d), Life=%d, MaxLife=%d, Mana=%d, MaxMana=%d, MapNumber=%d, MapPosX=%d, MapPosY=%d, MapDir=%d, PkCount=%d, PkLevel=%d, PkTime=%d, DbVersion=%d, Leadership=%d, ChatLimitTime=%d, FruitPoint=%d, SCFExtInventory=%d, SCFUpdatedPShop=1 WHERE Name = '%s'", aRecv->Level, aRecv->Class, aRecv->LevelUpPoint, aRecv->Exp, aRecv->Str, aRecv->Dex, aRecv->Vit, aRecv->Energy, (int)(tag && tag->name[0]), aRecv->Money, aRecv->Life, aRecv->MaxLife, aRecv->Mana, aRecv->MaxMana, aRecv->MapNumber, aRecv->MapX, aRecv->MapY, aRecv->Dir, aRecv->PkCount, aRecv->PkLevel, aRecv->PkTime, aRecv->dbVersion, aRecv->Leadership, aRecv->ChatLitmitTime, aRecv->iFruitPoint, aRecv->ExInventory, szName);
 		sManager->db.Fetch();
 		sManager->db.Close();
 		// ----
-		CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE `Character` SET Inventory=? WHERE Name='%s'", szName);
-		if (saved) saved = sManager->db.SetAsBinary(szTemp, dbInventory, sizeof(dbInventory));
-		sManager->db.Fetch();
-		sManager->db.Close();
+
 		// ----
 		CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE `Character` SET MagicList=? WHERE Name='%s'", szName);
 		if (saved) saved = sManager->db.SetAsBinary(szTemp, dbMagicList, sizeof(dbMagicList));
@@ -1008,7 +1051,9 @@ void GJSetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFO
 		sManager->db.Fetch();
 		sManager->db.Close();
 		// ----
-		if (!sManager->db.EndTransaction(saved) || !saved) {
+		bool committed=sManager->db.EndTransaction(saved) && saved;
+		GremoryData::Ack(sManager,aIndex,ack,committed);
+		if (!committed) {
 			sManager->vLogAddC(2, "[MySQL] Character save failed for %s", szName);
 			return;
 		}
@@ -1190,24 +1235,15 @@ void GDSetWarehouseListS6E2(cDataServer * sManager, int aIndex, SDHP_GETWAREHOUS
 
 //---------------------------------------------------------------------------
 
-void GDUserItemSave(cDataServer * sManager, int aIndex, SDHP_DBCHAR_ITEMSAVE * aRecv)
+void GDUserItemSave(cDataServer * sManager, int aIndex, SDHP_DBCHAR_ITEMSAVE * aRecv,const GremoryWire::SaveTag* tag)
 {
-	//OutputDebugString("GDUserItemSave\n");
-
-	char szName[11]		= {0};
-	char szTemp[128]	= {0};
-	//OutputDebugString("memcpy(szName, aRecv->Name, 10);\n");
-	memcpy(szName, aRecv->Name, 10);
-	// ----
-	//sManager->db.ExecQuery("UPDATE Character SET DbVersion=%d WHERE Name = '%s'", szName);
-	//sManager->db.Fetch();
-	//sManager->db.Close();
-	// ----
-	CQuery::FormatSql(szTemp, sizeof(szTemp), "UPDATE `Character` SET Inventory=? WHERE Name='%s'", szName);
-	// ----
-	sManager->db.SetAsBinary(szTemp, aRecv->dbInventory, sizeof(aRecv->dbInventory));
-	sManager->db.Fetch();
-	sManager->db.Close();
+    char name[11]={};
+    memcpy(name,aRecv->Name,10);
+    if (!sManager->db.BeginTransaction()) return;
+    GremoryWire::OnlineReply ack={};
+    GremoryData::WriteResult result=GremoryData::Write(sManager,name,aRecv->dbInventory,sizeof(aRecv->dbInventory),false,tag,ack);
+    bool committed=sManager->db.EndTransaction(result!=GremoryData::Failed)!=FALSE && result!=GremoryData::Failed;
+    GremoryData::Ack(sManager,aIndex,ack,committed);
 }
 
 
@@ -2378,9 +2414,9 @@ void GS_DGAnsCsGulidUnionInfo(cDataServer * sManager, int aIndex, CSP_REQ_CSGUIL
 		else
 		{
 			lpMsg->iResult = 0;
-			break;
 		}
 		sManager->db.Close();
+		if (!lpMsg->iResult) break;
 	}
 
 	int size = sizeof(CSP_ANS_CSGUILDUNIONINFO) + sizeof(CSP_CSGUILDUNIONINFO) * iCount;
@@ -2452,9 +2488,6 @@ void GS_DGAnsCsGulidUnionInfo(cDataServer * sManager, int aIndex, CSP_REQ_CSGUIL
 
 void GS_DGAnsCsSaveTotalGuildInfo(cDataServer * sManager, int aIndex, CSP_REQ_CSSAVETOTALGUILDINFO * aRecv) 
 {
-	sManager->db.ExecQuery("DELETE FROM MuCastle_SIEGE_GUILDLIST WHERE MAP_SVR_GROUP = %d",aRecv->wMapSvrNum);
-	sManager->db.Close();
-
 	CSP_ANS_CSSAVETOTALGUILDINFO pMsg;
 	CSP_CSSAVETOTALGUILDINFO * lpMsgBody = (CSP_CSSAVETOTALGUILDINFO*)((PBYTE)aRecv+sizeof(CSP_REQ_CSSAVETOTALGUILDINFO));
 
@@ -2462,25 +2495,23 @@ void GS_DGAnsCsSaveTotalGuildInfo(cDataServer * sManager, int aIndex, CSP_REQ_CS
 	pMsg.h.size = sizeof(pMsg);
 	pMsg.h.headcode = 0x87;
 
-	pMsg.iResult = TRUE;
+	pMsg.iResult = FALSE;
 	pMsg.wMapSvrNum = aRecv->wMapSvrNum;
 
-	for(int i = 0; i < aRecv->iCount;i++)
+	if (sManager->db.BeginTransaction())
 	{
-		char szGuildName[9] = {0};
-		memcpy(szGuildName,lpMsgBody[i].szGuildName,8);
-
-		if(sManager->db.ExecQuery("CALL WZ_CS_SetSiegeGuildInfo(%d, '%s', %d, %d)", aRecv->wMapSvrNum, szGuildName, lpMsgBody[i].iCsGuildID, lpMsgBody[i].iGuildInvolved) == TRUE)
-		{
-
-		}
-		else
-		{
-			pMsg.iResult = FALSE;
-			break;
-		}
-
+		bool saved = sManager->db.ExecQuery("DELETE FROM MuCastle_SIEGE_GUILDLIST WHERE MAP_SVR_GROUP = %d", aRecv->wMapSvrNum);
 		sManager->db.Close();
+
+		for (int i = 0; saved && i < aRecv->iCount; ++i)
+		{
+			char szGuildName[9] = {};
+			memcpy(szGuildName, lpMsgBody[i].szGuildName, 8);
+			saved = sManager->db.ExecQuery("CALL WZ_CS_SetSiegeGuildInfo(%d, '%s', %d, %d)", aRecv->wMapSvrNum, szGuildName, lpMsgBody[i].iCsGuildID, lpMsgBody[i].iGuildInvolved);
+			sManager->db.Close();
+		}
+
+		pMsg.iResult = sManager->db.EndTransaction(saved) && saved;
 	}
 	sManager->DataSend(aIndex,(PBYTE)&pMsg,sizeof(pMsg));
 	/*
@@ -2599,38 +2630,28 @@ void GS_DGAnsCsLoadTotalGuildInfo(cDataServer * sManager, int aIndex, CSP_REQ_CS
 
 void GS_DGAnsCastleNpcUpdate(cDataServer * sManager, int aIndex, CSP_REQ_NPCUPDATEDATA * aRecv) 
 {
-	//OutputDebugString("GS_DGAnsCastleNpcUpdate\n");
-
-	int Counter = 0;
 	CSP_ANS_NPCUPDATEDATA pResult;
 	pResult.h.set(0x89, sizeof(pResult));
 	pResult.wMapSvrNum = aRecv->wMapSvrNum;
 	pResult.iResult = 0;
-	BOOL bRet = FALSE;
 
-	int lOfs=sizeof(CSP_REQ_NPCUPDATEDATA);
-
-	bRet = sManager->db.ExecQuery("DELETE FROM MuCastle_NPC WHERE MAP_SVR_GROUP = %d",aRecv->wMapSvrNum);
-	sManager->db.Close();
-
-	if (bRet == TRUE )
+	if (sManager->db.BeginTransaction())
 	{
-		if(aRecv->iCount > 0)
+		bool saved = sManager->db.ExecQuery("DELETE FROM MuCastle_NPC WHERE MAP_SVR_GROUP = %d", aRecv->wMapSvrNum);
+		sManager->db.Close();
+
+		const CSP_NPCUPDATEDATA* npcs = reinterpret_cast<const CSP_NPCUPDATEDATA*>(aRecv + 1);
+		for (int i = 0; saved && i < aRecv->iCount; ++i)
 		{
-			while(Counter<aRecv->iCount)
-			{
-				CSP_NPCUPDATEDATA * NPCInfo = (CSP_NPCUPDATEDATA*)((LPBYTE)aRecv + lOfs);
-				bRet = sManager->db.ExecQuery("CALL WZ_CS_ReqNpcUpdate(%d, %d, %d, %d, %d, %d, %d, %d, %d, %d)", aRecv->wMapSvrNum, NPCInfo->iNpcNumber, NPCInfo->iNpcIndex, NPCInfo->iNpcDfLevel, NPCInfo->iNpcRgLevel, NPCInfo->iNpcMaxHp, NPCInfo->iNpcHp, NPCInfo->btNpcX, NPCInfo->btNpcY, NPCInfo->btNpcDIR);
-				if (bRet != TRUE )
-				{
-					sManager->db.Close();
-					break;
-				}
-				Counter++;
-				lOfs+=sizeof(CSP_NPCUPDATEDATA);
-			}
-			pResult.iResult = 1;
+			const CSP_NPCUPDATEDATA& npc = npcs[i];
+			saved = sManager->db.ExecQuery("CALL WZ_CS_ReqNpcUpdate(%d, %d, %d, %d, %d, %d, %d, %d, %d, %d)",
+				aRecv->wMapSvrNum, npc.iNpcNumber, npc.iNpcIndex, npc.iNpcDfLevel, npc.iNpcRgLevel,
+				npc.iNpcMaxHp, npc.iNpcHp, npc.btNpcX, npc.btNpcY, npc.btNpcDIR);
+			sManager->db.Close();
 		}
+
+		// An empty NPC snapshot clears the group and uses the legacy zero result.
+		pResult.iResult = sManager->db.EndTransaction(saved) && saved && aRecv->iCount > 0;
 	}
 	sManager->DataSend(aIndex, (unsigned char*)&pResult,sizeof(pResult));
 }

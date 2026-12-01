@@ -2,6 +2,7 @@
 #define DATASERVER_PROTOCOL_H
 
 #include "ServerManager.h"
+#include "GremoryWire.h"
 
 #define CHAR_SET_SIZE 18
 //---------------------------------------------------------------------------
@@ -1549,8 +1550,8 @@ void JGCharacterCreateRequest(cDataServer * sManager, int aIndex, SDHP_CREATECHA
 void JGCharDelRequest(cDataServer * sManager, int aIndex, SDHP_CHARDELETE * aRecv);
 void JGGetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOREQUEST * aRecv);
 void JGGetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOREQUEST * aRecv);
-void GJSetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVE * aRecv);
-void GJSetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVES6E2 * aRecv);
+void GJSetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVE * aRecv,const GremoryWire::SaveTag* tag = NULL);
+void GJSetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVES6E2 * aRecv,const GremoryWire::SaveTag* tag = NULL);
 
 void DGGetWarehouseList(cDataServer * sManager, int aIndex, SDHP_GETWAREHOUSEDB * aRecv);
 void GDSetWarehouseList(cDataServer * sManager, int aIndex, SDHP_GETWAREHOUSEDB_SAVE * aRecv);
@@ -1558,7 +1559,7 @@ void GDSetWarehouseList(cDataServer * sManager, int aIndex, SDHP_GETWAREHOUSEDB_
 void DGGetWarehouseListS6E2(cDataServer * sManager, int aIndex, SDHP_GETWAREHOUSEDB * aRecv);
 void GDSetWarehouseListS6E2(cDataServer * sManager, int aIndex, SDHP_GETWAREHOUSEDB_S6E2_SAVE * aRecv);
 
-void GDUserItemSave(cDataServer * sManager, int aIndex, SDHP_DBCHAR_ITEMSAVE * aRecv);
+void GDUserItemSave(cDataServer * sManager, int aIndex, SDHP_DBCHAR_ITEMSAVE * aRecv,const GremoryWire::SaveTag* tag = NULL);
 void GDSetWarehouseMoney(cDataServer * sManager, int aIndex, SDHP_WAREHOUSEMONEY_SAVE * aRecv);
 void ItemSerialCreateRecv(cDataServer * sManager, int aIndex, SDHP_ITEMCREATE * aRecv);
 void PetItemSerialCreateRecv(cDataServer * sManager, int aIndex, SDHP_ITEMCREATE * aRecv);

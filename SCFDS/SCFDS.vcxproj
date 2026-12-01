@@ -214,6 +214,8 @@ Gdi32.lib %(AdditionalOptions)</AdditionalOptions>
     <ClCompile Include="Source\Network\WzUdp.cpp" />
     <ClCompile Include="Source\DB\Query.cpp" />
     <ClCompile Include="Source\DSProtocol.cpp" />
+    <ClCompile Include="Source\GremoryCase.cpp" />
+    <ClCompile Include="Source\MiningRewards.cpp" />
     <ClCompile Include="Source\EProtocol.cpp" />
     <ClCompile Include="Source\ExDBProtocol.cpp" />
     <ClCompile Include="Source\ExServerProtocol.cpp" />
@@ -243,6 +245,10 @@ Gdi32.lib %(AdditionalOptions)</AdditionalOptions>
     <ClInclude Include="Source\Network\WzUdp.h" />
     <ClInclude Include="Source\DB\Query.h" />
     <ClInclude Include="Source\DSProtocol.h" />
+    <ClInclude Include="Source\GremoryCase.h" />
+    <ClInclude Include="Source\MiningRewards.h" />
+    <ClInclude Include="Source\MiningWire.h" />
+    <ClInclude Include="Source\GremoryWire.h" />
     <ClInclude Include="Source\EProtocol.h" />
     <ClInclude Include="Source\ExDBProtocol.h" />
     <ClInclude Include="Source\ExServerProtocol.h" />

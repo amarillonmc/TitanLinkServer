@@ -21,7 +21,7 @@ if ($CreateDatabase) {
     $createSql | & $MySql @options
     if ($LASTEXITCODE -ne 0) { throw "Creating database failed (mysql exit $LASTEXITCODE)." }
 }
-foreach ($scriptName in @('schema.sql','routines.sql','castle.sql','services.sql')) {
+foreach ($scriptName in @('schema.sql','routines.sql','castle.sql','services.sql','gremory.sql','shared-rewards.sql','mining-rewards.sql')) {
     $path = Join-Path $PSScriptRoot $scriptName
     Get-Content -LiteralPath $path -Encoding UTF8 | & $MySql @options "--database=$Database"
     if ($LASTEXITCODE -ne 0) { throw "Failed in $scriptName (mysql exit $LASTEXITCODE)." }

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "ServerManager.h"
+#include "GremoryWire.h"
 
 #define MAX_SKILLTREE					60
 
@@ -470,7 +471,7 @@ struct SDHP_RECVLOTTERYINFO
 void GJSetPlayerExtraInfo(cDataServer * sManager, int aIndex, SDHP_GETPLAYERINFO_INFOSAVE * lpMsg);
 void GJSetStatusBan(cDataServer * sManager, int aIndex, SDHP_SETSTATUSBAN_INFOSAVE * lpMsg);
 void GJSetPlayerMarryForceDivorse(cDataServer * sManager, int aIndex, SDHP_SETMARRYDIVORSE_INFOSAVE * lpMsg);
-void GJSetAccountExtraInfo(cDataServer * sManager, int aIndex, SDHP_GETACCOUNTEXTRAINFO_SAVE * lpMsg);
+void GJSetAccountExtraInfo(cDataServer * sManager, int aIndex, SDHP_GETACCOUNTEXTRAINFO_SAVE * lpMsg, const GremoryWire::SaveTag* tag=NULL);
 void DGGetWarehouseListEx(cDataServer * sManager, int aIndex, SDHP_GETWAREHOUSEDB_SCFEXDB * aRecv);
 void GDSetWarehouseMoneyEx(cDataServer * sManager, int aIndex, SDHP_WAREHOUSEMONEYEX_SAVE * aRecv);
 void GDSetWarehouseListEx(cDataServer * sManager, int aIndex, SDHP_GETWAREHOUSEDB_SAVE_SCFEXDB * aRecv);

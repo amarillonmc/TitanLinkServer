@@ -2,6 +2,7 @@
 #include "config.h"
 #include "winutil.h"
 #include "SCFExDBProtocol.h"
+#include "GremoryCase.h"
 #include "rprotocol.h"
 #include "eprotocol.h"
 #include "../stdafx.h"
@@ -139,7 +140,7 @@ void SetTitanLotteryInfo(cDataServer * sManager, SDHP_SENDLOTTERYINFO * aRecv)
 		if(GetReward == false)
 		{
 			//Save Reward
-			sManager->db.ExecQuery("INSERT INTO Titan_Rewards (AccountID,Name,Zen,VipMoney,Num,Lvl,Opt,Luck,Skill,Dur,Excellent,Ancient,JOH,Sock1,Sock2,Sock3,Sock4,Sock5,Days,SerialFFFFFFFE) SELECT AccountID,Name,%d,%d,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 FROM TitanLotteryPlayers WHERE Num1=%d AND Num2=%d AND Num3=%d AND Num4=%d", Zen, VIPMoney, aRecv->Nums[0], aRecv->Nums[1], aRecv->Nums[2], aRecv->Nums[3]);
+			sManager->db.ExecQuery("INSERT INTO Titan_Rewards (AccountID,Name,Zen,VipMoney,Num,Lvl,Opt,Luck,Skill,Dur,Excellent,Ancient,JOH,Sock1,Sock2,Sock3,Sock4,Sock5,Days,SerialFFFFFFFE) SELECT AccountID,Name,%d,%d,65535,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 FROM TitanLotteryPlayers WHERE Num1=%d AND Num2=%d AND Num3=%d AND Num4=%d", Zen, VIPMoney, aRecv->Nums[0], aRecv->Nums[1], aRecv->Nums[2], aRecv->Nums[3]);
 			sManager->db.Fetch();
 			sManager->db.Close();
 		}
@@ -369,65 +370,13 @@ void GetTitanReward(cDataServer * sManager, int aIndex, SDHP_GETPLAYEREXTRAINFO 
 	memcpy(result.AccountID, aRecv->AccountID, 10);
 	memcpy(result.Name, aRecv->Name, 10);
 
-	if((SQLSyntexCheck(result.Name) == TRUE)	&&
-		(SpaceSyntexCheck(result.Name) == TRUE))
-	{
-	
-		BOOL bRet = sManager->db.ExecQuery("SELECT ID,AccountID,Name,Zen,VipMoney,Num,Lvl,Opt,Luck,Skill,Dur,Excellent,Ancient,JOH,Sock1,Sock2,Sock3,Sock4,Sock5,Days,SerialFFFFFFFE FROM Titan_Rewards WHERE AccountID='%s' AND Name='%s' ORDER BY ID ASC LIMIT 1", aRecv->AccountID, aRecv->Name);
-
-		int ret = sManager->db.Fetch();
-		if ( ret == SQL_NO_DATA)
-		{			
-			result.ID_Num = -1;	
-		}else
-		{
-			if(bRet == TRUE )
-			{
-				result.ID_Num				= sManager->db.GetAsInteger("ID");
-				result.rew.Zen				= sManager->db.GetAsInteger("Zen");
-				result.rew.VipMoney			= sManager->db.GetAsInteger("VipMoney");
-				result.rew.num				= sManager->db.GetAsInteger("Num");
-				result.rew.Level			= sManager->db.GetAsInteger("Lvl");
-				result.rew.Opt				= sManager->db.GetAsInteger("Opt");
-				result.rew.Luck				= sManager->db.GetAsInteger("Luck");
-				result.rew.Skill			= sManager->db.GetAsInteger("Skill");
-				result.rew.Dur				= sManager->db.GetAsInteger("Dur");
-				result.rew.Exc				= sManager->db.GetAsInteger("Excellent");
-				result.rew.Anc				= sManager->db.GetAsInteger("Ancient");
-				result.rew.JOH				= sManager->db.GetAsInteger("JOH");
-				result.rew.Sock1			= sManager->db.GetAsInteger("Sock1");
-				result.rew.Sock2			= sManager->db.GetAsInteger("Sock2");
-				result.rew.Sock3			= sManager->db.GetAsInteger("Sock3");
-				result.rew.Sock4			= sManager->db.GetAsInteger("Sock4");
-				result.rew.Sock5			= sManager->db.GetAsInteger("Sock5");
-				result.rew.Days				= sManager->db.GetAsInteger("Days");
-				result.rew.IsForeverFFFE	= sManager->db.GetAsInteger("SerialFFFFFFFE");
-			}else			
-				result.ID_Num = -1;	
-		}
-
-		sManager->db.Close();
-
-		sManager->DataSend(aIndex, (LPBYTE)&result, sizeof(result));
-	}
+    // Current Reward Bot and the reward window share an atomic claim.
+    // Old split requests have no receipt, so they cannot issue or delete rewards.
+    result.ID_Num=-1;
+    sManager->DataSend(aIndex,(LPBYTE)&result,sizeof(result));
 }
 
-void DelTitanReward(cDataServer * sManager, SDHP_GETREWARD_INFODEL * aRecv)
-{
-	char szAccountID[11]			= {0};
-	char szName[11]					= {0};
-
-	memcpy(szAccountID, aRecv->AccountID, 10);
-	memcpy(szName, aRecv->Name, 10);
-	
-	if((SQLSyntexCheck(szName) == TRUE)	&&
-		(SpaceSyntexCheck(szName) == TRUE))
-	{
-		sManager->db.ExecQuery("DELETE FROM Titan_Rewards WHERE AccountID='%s' AND Name='%s' AND ID=%d", szAccountID, szName, aRecv->ID_Num);
-		sManager->db.Fetch();
-		sManager->db.Close();
-	}
-}
+void DelTitanReward(cDataServer*, SDHP_GETREWARD_INFODEL*) {}
 
 void GJSetRaceRewardInfo(cDataServer * sManager, SDHP_SETRACEREWARD_INFOSAVE * lpMsg)
 {	
@@ -642,16 +591,20 @@ void GJSetPlayerMarryForceDivorse(cDataServer * sManager, int aIndex, SDHP_SETMA
 
 
 
-void GJSetAccountExtraInfo(cDataServer * sManager, int aIndex, SDHP_GETACCOUNTEXTRAINFO_SAVE * lpMsg)
+void GJSetAccountExtraInfo(cDataServer * sManager, int aIndex, SDHP_GETACCOUNTEXTRAINFO_SAVE * lpMsg, const GremoryWire::SaveTag* tag)
 {
-	char szAccount[11]={0};
-	memcpy(szAccount, lpMsg->AccountID, 10);
-	
-	sManager->db.ExecQuery("UPDATE MEMB_INFO SET SCFIsVip=%d, SCFVipMoney=%d, SCFVipDays=(CASE WHEN (%d-DATEDIFF(NOW(), out__days)) > 0 THEN %d-DATEDIFF(NOW(), out__days) ELSE 0 END), SCFWareVipCount=%d, out__days=NOW(), SCFLuckyCoins=%d, SCFExtWarehouse=%d WHERE memb___id = '%s'", lpMsg->Vip, lpMsg->VipMoney, lpMsg->VipDays, lpMsg->VipDays, lpMsg->WarehouseVipCount, lpMsg->LuckyCoins, lpMsg->ExWarehouse, szAccount);
-	//sManager->db.ExecQuery("UPDATE %s.dbo.MEMB_INFO SET SCFIsVip=%d, SCFVipMoney=%d, SCFVipDays=%d-DateDiff(dd ,out__days,getdate()), SCFWareVipCount=%d, out__days=getdate(), SCFLuckyCoins=%d, SCFExtWarehouse=%d WHERE memb___id = '%s'",
-	//	sManager->m_DBName2,lpMsg->Vip,lpMsg->VipMoney,lpMsg->VipDays,lpMsg->WarehouseVipCount,lpMsg->LuckyCoins,lpMsg->ExWarehouse,szAccount);
-	sManager->db.Fetch();
-	sManager->db.Close();
+    char szAccount[11]={};
+    memcpy(szAccount,lpMsg->AccountID,10);
+    CQuery& db=sManager->db;
+    if (!db.BeginTransaction()) return;
+    int vip=lpMsg->VipMoney;
+    GremoryData::WriteResult status=GremoryData::AccountExtra(sManager,szAccount,tag,vip);
+    bool ok=status!=GremoryData::Failed;
+    if (status==GremoryData::Written) {
+        ok=db.ExecQuery("UPDATE MEMB_INFO SET SCFIsVip=%d, SCFVipMoney=%d, SCFVipDays=(CASE WHEN (%d-DATEDIFF(NOW(), out__days)) > 0 THEN %d-DATEDIFF(NOW(), out__days) ELSE 0 END), SCFWareVipCount=%d, out__days=NOW(), SCFLuckyCoins=%d, SCFExtWarehouse=%d WHERE memb___id='%s'",lpMsg->Vip,vip,lpMsg->VipDays,lpMsg->VipDays,lpMsg->WarehouseVipCount,lpMsg->LuckyCoins,lpMsg->ExWarehouse,szAccount)!=FALSE;
+        db.Close();
+    }
+    db.EndTransaction(ok);
 
 	#if (WL_PROTECT==1)
 		int MyCheckVar;   
@@ -1358,9 +1311,10 @@ void GDGetAccountExtraInfo(cDataServer * sManager, int aIndex, int pIndex, char 
 	memcpy(pResult.AccountID, AccountID, 10);
 	pResult.aIndex = pIndex;
 
-	sManager->db.ExecQuery("SELECT SCFIsVip, SCFVipMoney, SCFVipDays, SCFWareVipCount, DATEDIFF(NOW(), out__days) as dateDifference, SCFLuckyCoins, SCFExtWarehouse FROM MEMB_INFO WHERE memb___id = '%s'", AccountID); //Open1
+	if (!sManager->db.BeginTransaction()) return;
+	bool loaded=sManager->db.ExecQuery("SELECT SCFIsVip, SCFVipMoney, SCFVipDays, SCFWareVipCount, DATEDIFF(NOW(), out__days) as dateDifference, SCFLuckyCoins, SCFExtWarehouse FROM MEMB_INFO WHERE memb___id = '%s' FOR UPDATE", AccountID)!=FALSE; //Open1
 	//db.ExecQuery("SELECT SCFIsVip, SCFVipMoney, SCFVipDays, SCFWareVipCount FROM %s.dbo.MEMB_INFO WHERE memb___id = '%s'",g_Config.m_sDbName2,lpMsg->AccountID);
-	if ( sManager->db.Fetch() != SQL_NO_DATA ) 
+	if (loaded && sManager->db.Fetch()==SQL_SUCCESS)
 	{
 		int dateDif = sManager->db.GetAsInteger("dateDifference");
 		int VipDays = sManager->db.GetAsInteger("SCFVipDays");
@@ -1381,7 +1335,7 @@ void GDGetAccountExtraInfo(cDataServer * sManager, int aIndex, int pIndex, char 
 			if (dateDif > 0)
 			{
 				sManager->db.Close(); //Close 1	
-				sManager->db.ExecQuery("UPDATE MEMB_INFO SET out__days=NOW(), SCFVipDays=%d WHERE memb___id = '%s'", pResult.VipDays, AccountID); //Open2
+				loaded=sManager->db.ExecQuery("UPDATE MEMB_INFO SET out__days=NOW(), SCFVipDays=%d WHERE memb___id = '%s'", pResult.VipDays, AccountID)!=FALSE; //Open2
 				sManager->db.Fetch();
 			}
 		}else 
@@ -1395,7 +1349,7 @@ void GDGetAccountExtraInfo(cDataServer * sManager, int aIndex, int pIndex, char 
 					VipMoney = VipMoney - g_Config.VipValue;
 
 					sManager->db.Close();//Close 1
-					sManager->db.ExecQuery("UPDATE MEMB_INFO SET out__days=NOW(), SCFVipMoney=%d, SCFVipDays=%d WHERE memb___id = '%s'", VipMoney, g_Config.VipDays, AccountID); //Open3
+					loaded=sManager->db.ExecQuery("UPDATE MEMB_INFO SET out__days=NOW(), SCFVipMoney=%d, SCFVipDays=%d WHERE memb___id = '%s'", VipMoney, g_Config.VipDays, AccountID)!=FALSE; //Open3
 					sManager->db.Fetch();
 				}
 			}
@@ -1408,6 +1362,7 @@ void GDGetAccountExtraInfo(cDataServer * sManager, int aIndex, int pIndex, char 
 		
 		sManager->db.Close(); //Close 1 or 2 or 3
 
+		if (!sManager->db.EndTransaction(loaded) || !loaded) return;
 		BOOL bRet = sManager->db.ExecQuery("SELECT AccountID,BotLife,BotMaxLife FROM BotPet WHERE AccountID='%s' AND BotLife < BotMaxLife", AccountID); //Open4
 		if ( sManager->db.Fetch() == SQL_NO_DATA || bRet == FALSE )
 		{
@@ -1429,6 +1384,7 @@ void GDGetAccountExtraInfo(cDataServer * sManager, int aIndex, int pIndex, char 
 		}
 
 	}
+	else { sManager->db.Close(); sManager->db.EndTransaction(false); return; }
 	sManager->db.Close(); //Close 1 or 5
 	
 	sManager->DataSend(aIndex, (LPBYTE)&pResult, pResult.h.size);
