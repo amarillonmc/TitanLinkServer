@@ -220,6 +220,7 @@ Gdi32.lib %(AdditionalOptions)</AdditionalOptions>
     <ClCompile Include="Source\ExDBProtocol.cpp" />
     <ClCompile Include="Source\ExServerProtocol.cpp" />
     <ClCompile Include="Source\FProtocol.cpp" />
+    <ClCompile Include="Source\AccountRegistration.cpp" />
     <ClCompile Include="Source\JSProtocol.cpp" />
     <ClCompile Include="Source\PSProtocol.cpp" />
     <ClCompile Include="Source\RProtocol.cpp" />

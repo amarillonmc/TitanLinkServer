@@ -394,6 +394,7 @@ BOOL cWzExDBServer::InitDB()
 
 cJoinServer::cJoinServer()
 {
+	this->EnableClientRegistration = false;
 	this->ServerCount = 0;
 }
 
@@ -413,6 +414,7 @@ void cJoinServer::Initialize(char * sName)
 		int m_MaxConnections = MAX_LOGIN_SERVER;	
 		GetPrivateProfileString(sName,"CSIP","127.0.0.1",this->m_CSIP,sizeof(this->m_CSIP),sFileName);
 		this->UDPPort				= GetPrivateProfileInt(sName, "CSUDPPort",55557,sFileName ) ;
+		this->EnableClientRegistration = GetPrivateProfileInt(sName, "EnableClientRegistration", 0, sFileName) == 1;
 		this->UseGoldChannel		= GetPrivateProfileInt(sName, "UseGoldChannelSystem",0,sFileName ) ;
 		this->UseSpecialDisconnect	= GetPrivateProfileInt(sName, "UseSpecialDisconnect",0,sFileName ) ;
 		this->DisconnectInDB		= GetPrivateProfileInt(sName, "OnStartDisconnectAllInDB",0,sFileName ) ;

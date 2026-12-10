@@ -215,6 +215,24 @@ BOOL CQuery::ExecQuery(const char* format, ...)
     return TRUE;
 }
 
+int CQuery::AffectedRows() const
+{
+    SQLLEN rows = -1;
+    return m_open && SQL_SUCCEEDED(SQLRowCount(m_stmt, &rows)) ? static_cast<int>(rows) : -1;
+}
+
+bool CQuery::StatementHasNativeError(SQLINTEGER code) const
+{
+    SQLINTEGER nativeCode;
+    SQLCHAR state[6], message[2];
+    SQLSMALLINT length;
+    for (SQLSMALLINT i = 1; m_open && SQL_SUCCEEDED(SQLGetDiagRecA(SQL_HANDLE_STMT, m_stmt, i,
+            state, &nativeCode, message, sizeof(message), &length)); ++i) {
+        if (nativeCode == code) return true;
+    }
+    return false;
+}
+
 SQLRETURN CQuery::Fetch()
 {
     if (!m_open || m_columns == 0) return SQL_NO_DATA;

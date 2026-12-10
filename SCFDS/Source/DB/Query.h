@@ -14,6 +14,8 @@ public:
     static void FormatSql(char* target, size_t size, const char* format, ...);
     void Close();
     SQLRETURN Fetch();
+    int AffectedRows() const;
+    bool StatementHasNativeError(SQLINTEGER code) const;
 
     void GetAsString(const char* column, char* target, int size);
     template<size_t N> void GetAsString(const char* column, char (&target)[N])

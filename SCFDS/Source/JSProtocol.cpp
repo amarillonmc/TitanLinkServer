@@ -2,6 +2,7 @@
 #include "config.h"
 #include "winutil.h"
 #include "JSProtocol.h"
+#include "AccountRegistration.h"
 #include "Network/WzUdp.h"
 #include "../stdafx.h"
 #include "Log.h"
@@ -57,6 +58,16 @@ void JSProtocolCore(cJoinServer * sManager,int aIndex, BYTE Head, unsigned char 
 {
 	switch ( Head )
 	{
+		case TTRegisterLinkCapability:
+			if (aLen == 3 && pRecv[0] == 0xC1 && pRecv[1] == 3 && sManager->eObj[aIndex].m_wServerCode >= 0) {
+				BYTE capability[] = {0xC1, 4, TTRegisterLinkCapability, static_cast<BYTE>(sManager->EnableClientRegistration)};
+				sManager->DataSend(aIndex, capability, sizeof(capability));
+			}
+			break;
+		case TTRegisterLink:
+			if (aLen == sizeof(TTRegisterAtJoin) && pRecv[0] == 0xC1 && pRecv[1] == aLen)
+				TTRegistrationOnRequest(sManager, aIndex, *reinterpret_cast<TTRegisterAtJoin*>(pRecv));
+			break;
 		case 0x00:
 			JoinServerLogin(sManager, aIndex, (SDHP_SERVERINFO *)pRecv);
 			break;

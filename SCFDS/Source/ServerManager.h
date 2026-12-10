@@ -160,6 +160,7 @@ public:
 	int  m_ServerPort;
 	char m_CSIP[30];
 	int  UDPPort;
+	bool EnableClientRegistration;
 	BYTE UseGoldChannel;
 	BYTE UseSpecialDisconnect;
 	BYTE DisconnectInDB;
