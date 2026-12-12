@@ -8,6 +8,7 @@
 #include "ExDBProtocol.h"
 #include "JSProtocol.h"
 #include "ServerManager.h"
+#include "HostLink.h"
 #include "DB/Query.h"
 #include "../stdafx.h"
 #include "Log.h"
@@ -127,11 +128,13 @@ void cDataServer::OnConnected(int aIndex)
 
 void cDataServer::OnConnect(int aIndex)
 {
+	this->sourceServerCode[aIndex]=-1;
 	this->ServerCount++;
 }
 
 void cDataServer::OnDisconnect(int aIndex)
 {
+	this->sourceServerCode[aIndex]=-1;
 	this->ServerCount--;
 }
 
@@ -518,6 +521,8 @@ void cJoinServer::OnConnect(int aIndex)
 
 void cJoinServer::OnDisconnect(int aIndex)
 {
+	std::lock_guard<std::recursive_mutex> hostGuard(HostLink::Mutex());
+	HostLink::Disconnected(this,aIndex);
 	this->ServerCount--;
 
 	if(g_Config.UseTTCS == 0)

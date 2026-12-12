@@ -3,6 +3,7 @@
 #include "winutil.h"
 #include "JSProtocol.h"
 #include "AccountRegistration.h"
+#include "HostLink.h"
 #include "Network/WzUdp.h"
 #include "../stdafx.h"
 #include "Log.h"
@@ -56,8 +57,12 @@ int g_MuLoginServerDataCount = 0;
 
 void JSProtocolCore(cJoinServer * sManager,int aIndex, BYTE Head, unsigned char *pRecv, int aLen) 
 {
+	std::lock_guard<std::recursive_mutex> hostGuard(HostLink::Mutex());
 	switch ( Head )
 	{
+		case HostWire::Head:
+			HostLink::Receive(sManager,aIndex,pRecv,aLen);
+			break;
 		case TTRegisterLinkCapability:
 			if (aLen == 3 && pRecv[0] == 0xC1 && pRecv[1] == 3 && sManager->eObj[aIndex].m_wServerCode >= 0) {
 				BYTE capability[] = {0xC1, 4, TTRegisterLinkCapability, static_cast<BYTE>(sManager->EnableClientRegistration)};
@@ -72,7 +77,8 @@ void JSProtocolCore(cJoinServer * sManager,int aIndex, BYTE Head, unsigned char 
 			JoinServerLogin(sManager, aIndex, (SDHP_SERVERINFO *)pRecv);
 			break;
 		case 0x01:
-			JGPAccountRequest(sManager, aIndex, (SDHP_IDPASS *)pRecv);
+			if (aLen == sizeof(SDHP_IDPASS) || aLen == sizeof(SDHP_IDPASS)+sizeof(HostWire::Packet))
+				JGPAccountRequest(sManager, aIndex, (SDHP_IDPASS *)pRecv,aLen);
 			break;
 		case 0x02:
 			GJPAccountFail(sManager, aIndex, (SDHP_JOINFAIL *)pRecv);
@@ -225,6 +231,7 @@ int MuLoginFindUser(char * szAccountID)
 
 void MuLoginDeleteUser(int Index)
 {
+	HostLink::Removed(g_MuLoginUserData[Index].m_AccoundID);
 	LogAdd("[Player] %s has been deleted", g_MuLoginUserData[Index].m_AccoundID);
 	memset(g_MuLoginUserData[Index].m_AccoundID, 0, 10);
 	g_MuLoginUserData[Index].m_ServerCode = -1;
@@ -412,6 +419,8 @@ void UserClose(cJoinServer * sManager, char * AccountID)
 
 void GJAlreadyConnect(cJoinServer * sManager, int aIndex, SDHP_USERCLOSE_ID * aRecv )
 {
+	char hostedId[11]={}; memcpy(hostedId,aRecv->szId,10);
+	if (HostLink::Hosted(hostedId)) return;
 	char	szAccountID[11]		= {0};
 
 	if(strlen(aRecv->szId) >= 10)
@@ -562,7 +571,7 @@ static bool VerifyAccountPassword(CQuery& db, const char* password)
     return result >= 0 && difference == 0;
 }
 
-void JGPAccountRequest(cJoinServer * sManager, int aIndex, SDHP_IDPASS * lpMsg)
+void JGPAccountRequest(cJoinServer * sManager, int aIndex, SDHP_IDPASS * lpMsg,int bytes)
 {
 #if(JS_USE_VIP == 1)
 	int		VipCode				= 0;
@@ -596,16 +605,7 @@ void JGPAccountRequest(cJoinServer * sManager, int aIndex, SDHP_IDPASS * lpMsg)
 	if((SQLSyntexCheck(szAccountID) == TRUE)	&&
 		   (SpaceSyntexCheck(szAccountID) == TRUE))
 	{	
-		int con = MuLoginFindUser(szAccountID);
-		if(con != -1)
-		{
-			if(GJPCheckUserConnection(sManager,con) == TRUE)
-			{
-				sManager->vLogAdd(" Account already connected ID : %s", szAccountID);
-				JGOtherJoin(sManager, aIndex, szAccountID);
-			}
-			Result = 0x03;
-		}else
+		const int con = MuLoginFindUser(szAccountID);
 		{
 			//1
 			if(sManager->db.ExecQuery("SELECT memb_guid, bloc_code, sno__numb, SCFVipDays, GoldChannelTime, "
@@ -691,7 +691,17 @@ void JGPAccountRequest(cJoinServer * sManager, int aIndex, SDHP_IDPASS * lpMsg)
 						}
 						else
 						{
-							if ( MuLoginAddUser(sManager->eObj[aIndex].m_wServerCode, szAccountID, Number, GoldChannelTime) == FALSE )	
+							if (con >= 0)
+                            {
+                                HostWire::Packet login={};
+                                if (bytes==sizeof(*lpMsg)+sizeof(login))
+                                    memcpy(&login,reinterpret_cast<const unsigned char*>(lpMsg)+sizeof(*lpMsg),sizeof(login));
+                                if (HostLink::Lobby(sManager,aIndex,&login,Number,szAccountID,DBNumber,UserNumber,JoominNumber,szIp)) return;
+                                if (!HostLink::Hosted(szAccountID) && GJPCheckUserConnection(sManager,con))
+                                    JGOtherJoin(sManager,aIndex,szAccountID);
+                                Result=3;
+                            }
+                            else if ( MuLoginAddUser(sManager->eObj[aIndex].m_wServerCode, szAccountID, Number, GoldChannelTime) == FALSE )
 							{
 								Result = 0x04;
 							}
@@ -761,6 +771,10 @@ void SendGoldChannelTime(cJoinServer * sManager, char * szAccountID, DWORD GTime
 
 void GJPAccountFail(cJoinServer * sManager, int aIndex, SDHP_JOINFAIL * aRecv)
 {
+	char ownerId[11]={}; memcpy(ownerId,aRecv->Id,10);
+	const int owner=MuLoginFindUser(ownerId);
+	if (owner<0 || g_MuLoginUserData[owner].m_ServerCode!=sManager->eObj[aIndex].m_wServerCode ||
+		g_MuLoginUserData[owner].iUserNumber!=aRecv->Number || HostLink::Hosted(ownerId)) return;
 	char	szAccountID[11]		= {0};
 	if(strlen(aRecv->Id) >= 10)
 		strncpy(szAccountID,aRecv->Id,10);
@@ -796,7 +810,7 @@ void GJPUserClose(cJoinServer * sManager, int aIndex, SDHP_USERCLOSE_ID * aRecv 
 
 	int i = MuLoginFindUser(szAccountID);
 	
-	if(i != -1)
+	if(i != -1 && g_MuLoginUserData[i].m_ServerCode==sManager->eObj[aIndex].m_wServerCode && !HostLink::Hosted(szAccountID))
 		UserClose(sManager, szAccountID);
 }
 

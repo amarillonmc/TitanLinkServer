@@ -4,6 +4,7 @@
 #include "DSProtocol.h"
 #include "GremoryCase.h"
 #include "GremoryWire.h"
+#include "HostLink.h"
 #include "MiningRewards.h"
 #include "../stdafx.h"
 #include "Log.h"
@@ -17,7 +18,21 @@
 
 void DSProtocolCore(cDataServer * sManager, int aIndex, BYTE Head, LPBYTE aRecv, int aLen)
 {
-	if (Head == 0x07 || Head == 0x11) {
+	HostWire::Packet host={};
+    bool hostSave=false;
+    std::unique_lock<std::recursive_mutex> hostGuard(HostLink::Mutex(),std::defer_lock);
+    if (Head==0x07) {
+        const int baseSize=g_Config.IsS6E2 ? sizeof(SDHP_DBCHAR_INFOSAVES6E2) : sizeof(SDHP_DBCHAR_INFOSAVE);
+        if (aLen==baseSize+sizeof(host) || aLen==baseSize+sizeof(GremoryWire::SaveTag)+sizeof(host)) {
+            memcpy(&host,aRecv+aLen-sizeof(host),sizeof(host));
+            if (HostLink::Valid(host) && host.op==HostWire::Save) {
+                hostSave=true;
+                aLen-=sizeof(host);
+                hostGuard.lock();
+            }
+        }
+    }
+    if (Head == 0x07 || Head == 0x11) {
 		const int baseSize=Head==0x11 ? sizeof(SDHP_DBCHAR_ITEMSAVE) :
 			(g_Config.IsS6E2 ? sizeof(SDHP_DBCHAR_INFOSAVES6E2) : sizeof(SDHP_DBCHAR_INFOSAVE));
 		if (aLen!=baseSize && !GremoryData::Tag(aRecv,aLen,baseSize)) return;
@@ -69,10 +84,16 @@ void DSProtocolCore(cDataServer * sManager, int aIndex, BYTE Head, LPBYTE aRecv,
 
 		case 0x07:
 			{
-				if(g_Config.IsS6E2 == 0)
-					GJSetCharacterInfo(sManager, aIndex, (SDHP_DBCHAR_INFOSAVE *)aRecv,GremoryData::Tag(aRecv,aLen,sizeof(SDHP_DBCHAR_INFOSAVE)));
-				else
-					GJSetCharacterInfoS6E2(sManager, aIndex, (SDHP_DBCHAR_INFOSAVES6E2 *)aRecv,GremoryData::Tag(aRecv,aLen,sizeof(SDHP_DBCHAR_INFOSAVES6E2)));
+				const int baseSize=g_Config.IsS6E2 ? sizeof(SDHP_DBCHAR_INFOSAVES6E2) : sizeof(SDHP_DBCHAR_INFOSAVE);
+                auto tag=GremoryData::Tag(aRecv,aLen,baseSize);
+                const char* name=g_Config.IsS6E2 ? reinterpret_cast<SDHP_DBCHAR_INFOSAVES6E2*>(aRecv)->Name : reinterpret_cast<SDHP_DBCHAR_INFOSAVE*>(aRecv)->Name;
+                bool committed=false;
+                if (!hostSave || HostLink::CanSave(sManager->sourceServerCode[aIndex],host,name)) {
+                    const char* owner=hostSave?host.account:NULL;
+                    committed=g_Config.IsS6E2 ? GJSetCharacterInfoS6E2(sManager,aIndex,reinterpret_cast<SDHP_DBCHAR_INFOSAVES6E2*>(aRecv),tag,owner) :
+                        GJSetCharacterInfo(sManager,aIndex,reinterpret_cast<SDHP_DBCHAR_INFOSAVE*>(aRecv),tag,owner);
+                }
+                if (hostSave) HostLink::SaveDone(sManager,aIndex,host,committed);
 			}break;
 
 		case 0x08:
@@ -408,6 +429,7 @@ void DSProtocolCore(cDataServer * sManager, int aIndex, BYTE Head, LPBYTE aRecv,
 
 void DataServerLogin(cDataServer * sManager, int aIndex, SDHP_SERVERINFO * lpMsg)
 {
+	sManager->sourceServerCode[aIndex]=lpMsg->ServerCode;
 	SDHP_RESULT pResult = {0};
 	// ----
 	pResult.h.set(0x90, sizeof(pResult));
@@ -944,7 +966,7 @@ void JGGetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOR
 }
 //---------------------------------------------------------------------------
 
-void GJSetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVE * aRecv,const GremoryWire::SaveTag* tag)
+bool GJSetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVE * aRecv,const GremoryWire::SaveTag* tag,const char* owner)
 {
 	//OutputDebugString("GJSetCharacterInfo\n");
 
@@ -965,14 +987,20 @@ void GJSetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVE
 		memcpy(dbMagicList, aRecv->dbMagicList, sizeof(aRecv->dbMagicList));
 		memcpy(dbQuest, aRecv->dbQuest, sizeof(aRecv->dbQuest));
 		// ----
-		if (!sManager->db.BeginTransaction()) return;
+		if (!sManager->db.BeginTransaction()) return false;
+        if (owner) {
+            const bool found=sManager->db.ExecQuery("SELECT Name FROM `Character` WHERE Name='%s' AND AccountID='%s' FOR UPDATE",szName,owner) &&
+                sManager->db.Fetch()==SQL_SUCCESS;
+            sManager->db.Close();
+            if (!found) { sManager->db.EndTransaction(false); return false; }
+        }
         GremoryWire::OnlineReply ack={};
         GremoryData::WriteResult write=GremoryData::Write(sManager,szName,dbInventory,sizeof(dbInventory),true,tag,ack);
         if (write!=GremoryData::Written) {
             const bool ignored=write==GremoryData::Ignored;
             bool finished=sManager->db.EndTransaction(ignored)!=FALSE;
             GremoryData::Ack(sManager,aIndex,ack,ignored && finished);
-            return;
+            return false;
         }
         bool saved = sManager->db.ExecQuery("UPDATE `Character` SET HasSavedPosition=1, cLevel=%d,Class=%d,LevelUpPoint=%d, Experience=%d, Strength=%d, Dexterity=%d, Vitality=%d, Energy=%d, Money=IF(%d,Money,%d), Life=%d, MaxLife=%d, Mana=%d, MaxMana=%d, MapNumber=%d, MapPosX=%d, MapPosY=%d, MapDir=%d, PkCount=%d, PkLevel=%d, PkTime=%d, DbVersion=%d, Leadership=%d, ChatLimitTime=%d, FruitPoint=%d WHERE Name = '%s'", aRecv->Level, aRecv->Class, aRecv->LevelUpPoint, aRecv->Exp, aRecv->Str, aRecv->Dex, aRecv->Vit, aRecv->Energy, (int)(tag && tag->name[0]), aRecv->Money, aRecv->Life, aRecv->MaxLife, aRecv->Mana, aRecv->MaxMana, aRecv->MapNumber, aRecv->MapX, aRecv->MapY, aRecv->Dir, aRecv->PkCount, aRecv->PkLevel, aRecv->PkTime, aRecv->dbVersion, aRecv->Leadership, aRecv->ChatLitmitTime, aRecv->iFruitPoint, szName);
 		sManager->db.Fetch();
@@ -994,7 +1022,7 @@ void GJSetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVE
 		GremoryData::Ack(sManager,aIndex,ack,committed);
 		if (!committed) {
 			sManager->vLogAddC(2, "[MySQL] Character save failed for %s", szName);
-			return;
+			return false;
 		}
 		if (aRecv->CharInfoSave == 1)
 		{
@@ -1002,10 +1030,12 @@ void GJSetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVE
 			sManager->db.Fetch();
 			sManager->db.Close();
 		}
+        return true;
 	}
+    return false;
 }
 
-void GJSetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVES6E2 * aRecv,const GremoryWire::SaveTag* tag)
+bool GJSetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVES6E2 * aRecv,const GremoryWire::SaveTag* tag,const char* owner)
 {
 	//OutputDebugString("GJSetCharacterInfo\n");
 
@@ -1026,14 +1056,20 @@ void GJSetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFO
 		memcpy(dbMagicList, aRecv->dbMagicList, sizeof(aRecv->dbMagicList));
 		memcpy(dbQuest, aRecv->dbQuest, sizeof(aRecv->dbQuest));
 		// ----
-		if (!sManager->db.BeginTransaction()) return;
+		if (!sManager->db.BeginTransaction()) return false;
+        if (owner) {
+            const bool found=sManager->db.ExecQuery("SELECT Name FROM `Character` WHERE Name='%s' AND AccountID='%s' FOR UPDATE",szName,owner) &&
+                sManager->db.Fetch()==SQL_SUCCESS;
+            sManager->db.Close();
+            if (!found) { sManager->db.EndTransaction(false); return false; }
+        }
         GremoryWire::OnlineReply ack={};
         GremoryData::WriteResult write=GremoryData::Write(sManager,szName,dbInventory,sizeof(dbInventory),true,tag,ack);
         if (write!=GremoryData::Written) {
             const bool ignored=write==GremoryData::Ignored;
             bool finished=sManager->db.EndTransaction(ignored)!=FALSE;
             GremoryData::Ack(sManager,aIndex,ack,ignored && finished);
-            return;
+            return false;
         }
         bool saved = sManager->db.ExecQuery("UPDATE `Character` SET HasSavedPosition=1, cLevel=%d,Class=%d,LevelUpPoint=%d, Experience=%d, Strength=%d, Dexterity=%d, Vitality=%d, Energy=%d, Money=IF(%d,Money,%d), Life=%d, MaxLife=%d, Mana=%d, MaxMana=%d, MapNumber=%d, MapPosX=%d, MapPosY=%d, MapDir=%d, PkCount=%d, PkLevel=%d, PkTime=%d, DbVersion=%d, Leadership=%d, ChatLimitTime=%d, FruitPoint=%d, SCFExtInventory=%d, SCFUpdatedPShop=1 WHERE Name = '%s'", aRecv->Level, aRecv->Class, aRecv->LevelUpPoint, aRecv->Exp, aRecv->Str, aRecv->Dex, aRecv->Vit, aRecv->Energy, (int)(tag && tag->name[0]), aRecv->Money, aRecv->Life, aRecv->MaxLife, aRecv->Mana, aRecv->MaxMana, aRecv->MapNumber, aRecv->MapX, aRecv->MapY, aRecv->Dir, aRecv->PkCount, aRecv->PkLevel, aRecv->PkTime, aRecv->dbVersion, aRecv->Leadership, aRecv->ChatLitmitTime, aRecv->iFruitPoint, aRecv->ExInventory, szName);
 		sManager->db.Fetch();
@@ -1055,7 +1091,7 @@ void GJSetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFO
 		GremoryData::Ack(sManager,aIndex,ack,committed);
 		if (!committed) {
 			sManager->vLogAddC(2, "[MySQL] Character save failed for %s", szName);
-			return;
+			return false;
 		}
 		if (aRecv->CharInfoSave == 1)
 		{
@@ -1063,7 +1099,9 @@ void GJSetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFO
 			sManager->db.Fetch();
 			sManager->db.Close();
 		}
+        return true;
 	}
+    return false;
 }
 //---------------------------------------------------------------------------
 

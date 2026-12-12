@@ -10,6 +10,7 @@ class cDataServer : public cIOCP
 {
 public:
 	cDataServer();
+	int sourceServerCode[sOBJMAX]; // Registered GS on each DS socket.
 	void Initialize(char * sName);
 
 	void vLogAdd(char* szLog,...);

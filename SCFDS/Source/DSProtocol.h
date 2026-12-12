@@ -1550,8 +1550,8 @@ void JGCharacterCreateRequest(cDataServer * sManager, int aIndex, SDHP_CREATECHA
 void JGCharDelRequest(cDataServer * sManager, int aIndex, SDHP_CHARDELETE * aRecv);
 void JGGetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOREQUEST * aRecv);
 void JGGetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHARINFOREQUEST * aRecv);
-void GJSetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVE * aRecv,const GremoryWire::SaveTag* tag = NULL);
-void GJSetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVES6E2 * aRecv,const GremoryWire::SaveTag* tag = NULL);
+bool GJSetCharacterInfo(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVE * aRecv,const GremoryWire::SaveTag* tag = NULL,const char* owner = NULL);
+bool GJSetCharacterInfoS6E2(cDataServer * sManager, int aIndex, SDHP_DBCHAR_INFOSAVES6E2 * aRecv,const GremoryWire::SaveTag* tag = NULL,const char* owner = NULL);
 
 void DGGetWarehouseList(cDataServer * sManager, int aIndex, SDHP_GETWAREHOUSEDB * aRecv);
 void GDSetWarehouseList(cDataServer * sManager, int aIndex, SDHP_GETWAREHOUSEDB_SAVE * aRecv);
